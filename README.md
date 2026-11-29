@@ -3,7 +3,7 @@
 App web instalable (PWA) para controlar los gastos del mes y armar un presupuesto mensual en pesos chilenos.
 
 - Sube la cartola de BancoEstado (Excel, CSV o PDF, crédito o débito) y la app clasifica cada gasto por categoría.
-- Clasifica con reglas por comercio y aprende de tus correcciones. Opcional: agrega tu propia clave de Claude para clasificar con IA.
+- Clasifica con reglas por comercio y aprende de tus correcciones. Opcional: agrega una clave gratuita de Google Gemini (o una de Claude) para clasificar con IA.
 - Presupuesto por categoría, saldo disponible, gasto por día y resumen por medio de pago.
 - Los datos se guardan solo en tu teléfono (localStorage). Usa «Descargar respaldo» para guardar una copia.
 - Funciona sin conexión una vez instalada.
