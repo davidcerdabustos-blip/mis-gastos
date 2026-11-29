@@ -1239,8 +1239,17 @@ async function syncGmail(manual){
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   try{
     const since = LS.get("gmailSince") || (Date.now() - 30*86400000);
-    const res = await fetch(u + "&since=" + since, {redirect:"follow"});
-    const data = await res.json();
+    let res;
+    try { res = await fetch(u + "&since=" + since, {redirect:"follow"}); }
+    catch(ne){ throw {msg:"No pude conectarme con el script. Suele pasar cuando el acceso no está en «Cualquier usuario»: en el script toca Implementar → Gestionar implementaciones → editar (lápiz) → Quién tiene acceso: Cualquier usuario → Implementar."}; }
+    const body = await res.text();
+    let data;
+    try { data = JSON.parse(body); }
+    catch(pe){
+      if (/accounts\.google|ServiceLogin|Iniciar sesi|Sign in/i.test(body)) throw {msg:"Google pide iniciar sesión para abrir el script: cambia el acceso a «Cualquier usuario» en Implementar → Gestionar implementaciones."};
+      const em = body.replace(/<[^>]+>/g," ").match(/(?:Error|Excepci[oó]n|Exception)[^\n]{0,160}/i);
+      throw {msg:"El script respondió con un error: " + (em ? em[0].replace(/\s+/g," ").trim() : `código ${res.status}`) + ". Mándale una captura a Claude."};
+    }
     if (data.error){ throw {msg:"El código secreto no coincide. Vuelve a ejecutar «configurar» en el script y pega el enlace nuevo."}; }
     const seen = new Set(LS.get("gmailSeen")||[]);
     const fresh = (data.items||[]).filter(x=>x && x.id && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
