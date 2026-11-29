@@ -7,6 +7,7 @@ App web instalable (PWA) para controlar los gastos del mes y armar un presupuest
 - Presupuesto por categoría, saldo disponible, gasto por día y resumen por medio de pago.
 - Los datos se guardan solo en tu teléfono (localStorage). Usa «Descargar respaldo» para guardar una copia.
 - Pestaña Patrimonio: depósitos a plazo (interés y aviso de vencimiento), otras inversiones y deudas con cuotas; las cuotas se descuentan en el presupuesto.
+- Avisos por correo: un Google Apps Script (gmail/Code.gs) en tu cuenta lee los avisos de compra de BancoEstado y la app los agrega sola al abrirse.
 - Funciona sin conexión una vez instalada.
 
 ## Instalar en el celular

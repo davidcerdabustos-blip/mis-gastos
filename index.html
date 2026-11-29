@@ -289,6 +289,21 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
       <p class="hint" style="margin:0"><b>Gratis:</b> crea una clave de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (un texto largo, por ejemplo AIza…). En el plan gratuito Google puede usar lo que envías para mejorar sus productos.<br><b>De pago:</b> también acepta una clave de Claude de <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (empieza con sk-ant-).<br>La clave queda guardada solo en este celular.</p>
     </div>
 
+    <h2>Avisos por correo <small id="gmState2">automático</small></h2>
+    <div class="panel settings" style="padding:14px">
+      <p class="hint" style="margin:0">Conecta tu Gmail y cada vez que abras la app se agregan solos los gastos de los avisos de compra de BancoEstado. Se hace una sola vez, mejor desde un computador:</p>
+      <ol class="hint" style="margin:0;padding-left:18px;display:grid;gap:4px">
+        <li>Abre <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la cuenta donde te llegan los avisos.</li>
+        <li>Borra lo que aparece, pega el código (botón de abajo) y guarda.</li>
+        <li>Toca <b>Implementar → Nueva implementación</b>, tipo <b>Aplicación web</b>. Ejecutar como: <b>Yo</b>. Quién tiene acceso: <b>Cualquier usuario</b>. Implementa y acepta los permisos.</li>
+        <li>Elige la función <b>configurar</b>, toca <b>Ejecutar</b> y copia el enlace que aparece abajo.</li>
+        <li>Pega ese enlace aquí.</li>
+      </ol>
+      <div class="row2"><button class="btn ghost" type="button" id="gmCopy">Copiar código del script</button><a class="btn ghost" href="gmail/Code.gs" target="_blank" rel="noopener" style="text-decoration:none">Ver código</a></div>
+      <div class="row2"><input type="password" id="gmUrl" placeholder="https://script.google.com/macros/s/…" autocomplete="off" aria-label="Enlace del script de Gmail"><button class="btn ghost" type="button" id="gmSave">Guardar</button></div>
+      <p class="hint" style="margin:0" id="gmState"></p>
+    </div>
+
     <h2>Respaldo <small id="rulesCount"></small></h2>
     <div class="panel settings" style="padding:14px">
       <p class="hint" style="margin:0">Tus datos viven solo en este celular. Descarga un respaldo de vez en cuando, o para pasarlos a otro teléfono.</p>
@@ -619,7 +634,7 @@ function show(tab){
   $("viewMes").hidden = tab!=="mes"; $("viewPres").hidden = tab!=="pres"; $("viewPat").hidden = tab!=="pat";
   $("fab").hidden = tab!=="mes";
   $("tabMes").setAttribute("aria-selected", String(tab==="mes")); $("tabPres").setAttribute("aria-selected", String(tab==="pres")); $("tabPat").setAttribute("aria-selected", String(tab==="pat"));
-  if (tab==="pres"){ renderBudget(); renderSettings(); }
+  if (tab==="pres"){ renderBudget(); renderSettings(); renderGmail(); }
   if (tab==="pat") renderWealth();
   if (tab==="mes") render();
   window.scrollTo(0,0);
@@ -1189,6 +1204,71 @@ $("bkFile").addEventListener("change", async e=>{
   e.target.value = "";
 });
 renderSettings();
+
+
+// ---------- avisos de Gmail ----------
+let gmBusy = false;
+function renderGmail(){
+  const u = LS.get("gmailUrl"), last = LS.get("gmailLast");
+  $("gmSave").textContent = u ? "Quitar" : "Guardar";
+  $("gmUrl").value = ""; $("gmUrl").placeholder = u ? "Conectado" : "https://script.google.com/macros/s/…";
+  $("gmState").replaceChildren(u ? el("span",{}, el("span",{class:"ok"},"Gmail conectado. "), last ? `Última revisión: ${new Date(last).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. ` : "", el("button",{type:"button",class:"linkbtn",onclick:()=>syncGmail(true)},"Revisar ahora")) : "Sin conectar.");
+  $("gmState2").textContent = u ? "conectado" : "automático";
+}
+$("gmCopy").onclick = async ()=>{
+  try{
+    const code = await (await fetch("gmail/Code.gs",{cache:"no-cache"})).text();
+    await navigator.clipboard.writeText(code);
+    $("gmCopy").textContent = "Código copiado ✓";
+  }catch(e){ $("gmCopy").textContent = "No pude copiar: usa «Ver código»"; }
+  setTimeout(()=>{ $("gmCopy").textContent = "Copiar código del script"; }, 3000);
+};
+$("gmSave").onclick = ()=>{
+  if (LS.get("gmailUrl") && !$("gmUrl").value.trim()){ try{ ["gmailUrl","gmailLast","gmailSince"].forEach(k=>localStorage.removeItem("gastos:"+k)); }catch(e){} renderGmail(); return; }
+  const v = $("gmUrl").value.trim().replace(/\s/g,"");
+  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+[?&]t=[a-f0-9]{16,}/i.test(v)){ $("gmState").textContent = "Ese enlace no parece el del script. Debe empezar con https://script.google.com/macros/ y terminar con ?t= y un código."; return; }
+  LS.set("gmailUrl", v); renderGmail(); syncGmail(true);
+};
+async function syncGmail(manual){
+  const u = LS.get("gmailUrl"); if (!u || gmBusy) return;
+  if (!manual && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
+  if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
+  gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
+  try{
+    const since = LS.get("gmailSince") || (Date.now() - 30*86400000);
+    const res = await fetch(u + "&since=" + since, {redirect:"follow"});
+    const data = await res.json();
+    if (data.error){ throw {msg:"El código secreto no coincide. Vuelve a ejecutar «configurar» en el script y pega el enlace nuevo."}; }
+    const seen = new Set(LS.get("gmailSeen")||[]);
+    const fresh = (data.items||[]).filter(x=>x && x.id && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+    const by = {};
+    fresh.forEach(x=>{ (by[mkey(x.date)] = by[mkey(x.date)]||[]).push(x); });
+    let added = 0;
+    for (const k of Object.keys(by)){
+      const list = await loadMonth(k);
+      by[k].forEach((x,i)=>{
+        seen.add(x.id);
+        if (list.some(y=>y.date===x.date && y.amount===x.amount)) return;
+        const desc = (x.merchant || x.subject || "Compra con tarjeta").replace(/\s+/g," ").trim().slice(0,60);
+        list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:desc, date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
+        added++;
+      });
+      saveMonth(k, list);
+      if (k===viewMonth) items = list;
+    }
+    LS.set("gmailSeen", [...seen].slice(-800));
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now());
+    render();
+    if (added){ setSync(`Agregué ${added} ${added===1?"gasto":"gastos"} desde tus avisos de compra. Revisa la categoría tocando cada uno.`); setTimeout(()=>setSync(""),8000); }
+    if (manual) $("gmState").textContent = added ? `Listo: ${added} gastos nuevos.` : "Revisado: no hay compras nuevas.";
+    if (manual) setTimeout(renderGmail, 4000); else renderGmail();
+  }catch(e){
+    if (manual) $("gmState").textContent = (e && e.msg) || "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».";
+  } finally { gmBusy = false; }
+}
+renderGmail();
+document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible") syncGmail(false); });
+setTimeout(()=>syncGmail(false), 800);
 
 // ---------- inicio ----------
 items = loadMonthLocal(viewMonth);
