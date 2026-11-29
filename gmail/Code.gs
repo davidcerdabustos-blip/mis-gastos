@@ -1,16 +1,7 @@
 var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro} newer_than:60d';
 
 function configurar() {
-  var p = PropertiesService.getScriptProperties();
-  if (!p.getProperty('TOKEN')) p.setProperty('TOKEN', Utilities.getUuid().replace(/-/g, ''));
-  var url = ScriptApp.getService().getUrl();
-  if (!url) {
-    Logger.log('Primero implementa como Aplicación web: Implementar, Nueva implementación.');
-    return;
-  }
-  Logger.log('Tu código secreto: ?t=' + p.getProperty('TOKEN'));
-  if (/\/dev$/.test(url)) Logger.log('Pega en la app el enlace de Aplicación web (Implementar, Gestionar implementaciones, termina en /exec) y agrégale al final ?t=' + p.getProperty('TOKEN'));
-  else Logger.log(url + '?t=' + p.getProperty('TOKEN'));
+  Logger.log('Permisos listos. Ahora copia el enlace de la Aplicación web (termina en /exec) y pégalo en la app.');
   probar();
 }
 
@@ -21,9 +12,7 @@ function probar() {
 }
 
 function doGet(e) {
-  var tok = PropertiesService.getScriptProperties().getProperty('TOKEN');
-  if (!tok || !e || !e.parameter || e.parameter.t !== tok) return json_({ error: 'token' });
-  var since = Number(e.parameter.since || 0);
+  var since = Number((e && e.parameter && e.parameter.since) || 0);
   return json_({ ok: true, items: leer_(since) });
 }
 
