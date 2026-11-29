@@ -1226,14 +1226,19 @@ $("gmCopy").onclick = async ()=>{
 $("gmSave").onclick = ()=>{
   if (LS.get("gmailUrl") && !$("gmUrl").value.trim()){ try{ ["gmailUrl","gmailLast","gmailSince"].forEach(k=>localStorage.removeItem("gastos:"+k)); }catch(e){} renderGmail(); return; }
   const raw = $("gmUrl").value.replace(/[\u200B-\u200D\uFEFF]/g,"");
-  const m = raw.match(/https?:\/\/script\.google(?:usercontent)?\.com\/[^\s"'<>]+/i);
-  if (!m){ $("gmState").textContent = "No encontré un enlace de script.google.com en lo que pegaste. Copia la línea que empieza con https://script.google.com del registro de «configurar»."; return; }
-  const v = m[0].replace(/[).,;]+$/,"");
-  if (!/[?&]t=[A-Za-z0-9]{8,}/.test(v)){ $("gmState").textContent = "Al enlace le falta el final «?t=» con tu código secreto. Copia el enlace desde el registro que aparece al ejecutar «configurar», no desde la ventana de implementación."; return; }
+  const urls = (raw.match(/https?:\/\/script\.google(?:usercontent)?\.com\/[^\s"'<>]+/ig)||[]).map(x=>x.replace(/[).,;]+$/,""));
+  if (!urls.length){ $("gmState").textContent = "No encontré un enlace de script.google.com en lo que pegaste. Copia el enlace de la implementación (botón «Copiar», termina en /exec)."; return; }
+  const tokOf = x => { const t = String(x||"").match(/[?&]t=([A-Za-z0-9]{8,})/); return t ? t[1] : ""; };
+  const tok = urls.map(tokOf).find(Boolean) || tokOf(raw) || tokOf(LS.get("gmailUrl"));
+  const exec = urls.find(x=>/\/exec(?:[?#]|$)/.test(x));
+  if (!exec){ $("gmState").textContent = "Ese es el enlace de prueba (termina en /dev) y solo funciona con tu sesión de Google abierta. En el script toca Implementar → Gestionar implementaciones, copia el enlace de «Aplicación web» (termina en /exec) y pégalo aquí."; if (tok && !LS.get("gmailUrl")) LS.set("gmailUrl", urls[0]); return; }
+  if (!tok){ $("gmState").textContent = "Falta tu código secreto. Pega también el enlace que aparece en el registro al ejecutar «configurar» (el que termina en ?t=...)."; return; }
+  const v = exec.replace(/[?#].*$/,"") + "?t=" + tok;
   LS.set("gmailUrl", v); renderGmail(); syncGmail(true);
 };
 async function syncGmail(manual){
   const u = LS.get("gmailUrl"); if (!u || gmBusy) return;
+  if (/\/dev(?:[?#]|$)/.test(u.split("?")[0]+"?")){ if (manual) $("gmState").textContent = "El enlace guardado es el de prueba (/dev). Pega el enlace de la implementación (termina en /exec) y toca Guardar: tu código secreto se mantiene."; return; }
   if (!manual && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";

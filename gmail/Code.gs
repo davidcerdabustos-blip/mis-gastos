@@ -8,8 +8,9 @@ function configurar() {
     Logger.log('Primero implementa como Aplicación web: Implementar, Nueva implementación.');
     return;
   }
-  Logger.log('Copia este enlace completo y pégalo en la app:');
-  Logger.log(url + '?t=' + p.getProperty('TOKEN'));
+  Logger.log('Tu código secreto: ?t=' + p.getProperty('TOKEN'));
+  if (/\/dev$/.test(url)) Logger.log('Pega en la app el enlace de Aplicación web (Implementar, Gestionar implementaciones, termina en /exec) y agrégale al final ?t=' + p.getProperty('TOKEN'));
+  else Logger.log(url + '?t=' + p.getProperty('TOKEN'));
   probar();
 }
 
