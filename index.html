@@ -1250,7 +1250,8 @@ async function syncGmail(manual){
         seen.add(x.id);
         if (list.some(y=>y.date===x.date && y.amount===x.amount)) return;
         const desc = (x.merchant || x.subject || "Compra con tarjeta").replace(/\s+/g," ").trim().slice(0,60);
-        list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:desc, date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
+        const usd = x.currency==="USD" && x.original ? ` (USD ${String(x.original).replace(".",",")})` : "";
+        list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:(desc.slice(0,60-usd.length)+usd), date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
         added++;
       });
       saveMonth(k, list);

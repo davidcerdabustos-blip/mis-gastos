@@ -11,7 +11,7 @@
  */
 
 // Qué correos leer. Si tus avisos llegan desde otra dirección, cámbiala aquí.
-var BUSQUEDA = 'from:(bancoestado.cl OR bancoestado) newer_than:60d';
+var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro} newer_than:60d';
 
 function configurar() {
   var p = PropertiesService.getScriptProperties();
@@ -63,15 +63,19 @@ function parsear_(m) {
   var txt = subj + ' | ' + body;
   // ignora abonos y transferencias recibidas
   if (/abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;
-  var mm = txt.match(/\$\s?(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?/);
+  var NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
+  var mm = txt.match(new RegExp('(?:por|monto:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
+           txt.match(new RegExp('(USD|US\\$|U\\$S|\\$)\\s?' + NUM, 'i'));
   if (!mm) return null;
-  var amount = parseInt(mm[1].replace(/\./g, ''), 10);
-  if (!amount) return null;
+  var value = parseFloat(mm[2].replace(/\./g, '').replace(',', '.'));
+  if (!value) return null;
+  var currency = /U/i.test(mm[1] || '') ? 'USD' : 'CLP';
+  var amount = currency === 'USD' ? Math.round(value * dolar_()) : Math.round(value);
   var merchant = '';
   var mc = txt.match(/(?:comercio|establecimiento)\s*:?\s*([^.,;|]{3,40})/i);
-  if (mc) merchant = mc[1].replace(/\s+(?:el|con|por|fecha|monto|a las|hora)\b.*$/i, '').trim();
+  if (mc) merchant = mc[1].replace(/\s+(?:el|con|por|fecha|monto|a las|hora|asociad\w*)\b.*$/i, '').trim();
   if (!merchant) {
-    var re = /\ben\s+([A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9*&'.\- ]{2,39})(?=\s+(?:el|con|por|a las|hora)\b|[.,;|]|$)/g, r;
+    var re = /\ben\s+([A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9*&'.\- ]{2,39})(?=\s+(?:el|con|por|a las|hora|asociad\w*)\b|[.,;|]|$)/g, r;
     while ((r = re.exec(txt))) { if (/[A-ZÁÉÍÓÚÑ]{2}/.test(r[1])) { merchant = r[1].trim(); break; } }
   }
   var pay = /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
@@ -86,8 +90,22 @@ function parsear_(m) {
     id: m.getId(),
     date: Utilities.formatDate(d, 'America/Santiago', 'yyyy-MM-dd'),
     amount: amount,
+    currency: currency,
+    original: value,
     merchant: merchant,
     pay: pay,
     subject: subj.slice(0, 120)
   };
+}
+
+// Valor del dólar observado (mindicador.cl), guardado 6 horas. Si falla, usa un valor aproximado.
+function dolar_() {
+  var c = CacheService.getScriptCache(), v = c.get('USD');
+  if (v) return Number(v);
+  try {
+    var d = JSON.parse(UrlFetchApp.fetch('https://mindicador.cl/api/dolar', { muteHttpExceptions: true }).getContentText());
+    var val = d && d.serie && d.serie[0] && d.serie[0].valor;
+    if (val) { c.put('USD', String(val), 21600); return val; }
+  } catch (e) {}
+  return 950;
 }
