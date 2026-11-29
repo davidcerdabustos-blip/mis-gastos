@@ -1225,8 +1225,11 @@ $("gmCopy").onclick = async ()=>{
 };
 $("gmSave").onclick = ()=>{
   if (LS.get("gmailUrl") && !$("gmUrl").value.trim()){ try{ ["gmailUrl","gmailLast","gmailSince"].forEach(k=>localStorage.removeItem("gastos:"+k)); }catch(e){} renderGmail(); return; }
-  const v = $("gmUrl").value.trim().replace(/\s/g,"");
-  if (!/^https:\/\/script\.google(usercontent)?\.com\/.+[?&]t=[a-f0-9]{16,}/i.test(v)){ $("gmState").textContent = "Ese enlace no parece el del script. Debe empezar con https://script.google.com/macros/ y terminar con ?t= y un código."; return; }
+  const raw = $("gmUrl").value.replace(/[\u200B-\u200D\uFEFF]/g,"");
+  const m = raw.match(/https?:\/\/script\.google(?:usercontent)?\.com\/[^\s"'<>]+/i);
+  if (!m){ $("gmState").textContent = "No encontré un enlace de script.google.com en lo que pegaste. Copia la línea que empieza con https://script.google.com del registro de «configurar»."; return; }
+  const v = m[0].replace(/[).,;]+$/,"");
+  if (!/[?&]t=[A-Za-z0-9]{8,}/.test(v)){ $("gmState").textContent = "Al enlace le falta el final «?t=» con tu código secreto. Copia el enlace desde el registro que aparece al ejecutar «configurar», no desde la ventana de implementación."; return; }
   LS.set("gmailUrl", v); renderGmail(); syncGmail(true);
 };
 async function syncGmail(manual){
