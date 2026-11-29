@@ -260,7 +260,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
       <p class="hint" style="margin:0">Sin clave, la app clasifica tus cartolas con reglas por comercio y aprende de tus correcciones. Con una clave de IA la clasificación es más precisa.</p>
       <div class="row2"><input type="password" id="apiKey" placeholder="Pega tu clave aquí" autocomplete="off" aria-label="Clave de IA"><button class="btn ghost" type="button" id="apiSave">Guardar</button></div>
       <p class="hint" style="margin:0" id="apiState"></p>
-      <p class="hint" style="margin:0"><b>Gratis:</b> crea una clave de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (empieza con AIza). En el plan gratuito Google puede usar lo que envías para mejorar sus productos.<br><b>De pago:</b> también acepta una clave de Claude de <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (empieza con sk-ant-).<br>La clave queda guardada solo en este celular.</p>
+      <p class="hint" style="margin:0"><b>Gratis:</b> crea una clave de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (un texto largo, por ejemplo AIza…). En el plan gratuito Google puede usar lo que envías para mejorar sus productos.<br><b>De pago:</b> también acepta una clave de Claude de <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (empieza con sk-ant-).<br>La clave queda guardada solo en este celular.</p>
     </div>
 
     <h2>Respaldo <small id="rulesCount"></small></h2>
@@ -760,7 +760,8 @@ async function callClaude(key, prompt){
   if (a<0 || b<a) return [];
   return JSON.parse(txt.slice(a,b+1));
 }
-const provider = key => /^AIza/.test(key||"") ? "gemini" : /^sk-ant-/.test(key||"") ? "claude" : null;
+const cleanKey = v => String(v||"").replace(/[\s\u200B-\u200D\uFEFF"'`<>]/g,"").replace(/^(?:key|api[_-]?key|GEMINI_API_KEY|GOOGLE_API_KEY)[:=]/i,"");
+const provider = key => { key = cleanKey(key); return /^sk-ant-/.test(key) ? "claude" : key.length>=20 ? "gemini" : null; };
 const provName = key => provider(key)==="gemini" ? "Gemini" : "Claude";
 async function callGemini(key, prompt){
   const body = JSON.stringify({contents:[{role:"user", parts:[{text:prompt}]}], generationConfig:{responseMimeType:"application/json", temperature:0}});
@@ -923,8 +924,8 @@ function renderSettings(){
 }
 $("apiSave").onclick = ()=>{
   if (LS.get("apikey") && !$("apiKey").value.trim()){ try{ localStorage.removeItem("gastos:apikey"); }catch(e){} renderSettings(); return; }
-  const v = $("apiKey").value.trim();
-  if (!provider(v)){ $("apiState").textContent = "No reconozco esa clave. La de Gemini empieza con AIza y la de Claude con sk-ant-."; return; }
+  const v = cleanKey($("apiKey").value);
+  if (!provider(v)){ $("apiState").textContent = "Esa clave parece incompleta. Cópiala de nuevo completa desde AI Studio."; return; }
   LS.set("apikey", v); renderSettings();
 };
 $("bkExport").onclick = ()=>{
