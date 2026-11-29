@@ -1,16 +1,3 @@
-/**
- * Mis Gastos: lector de avisos de compra de BancoEstado en tu Gmail.
- * Corre en TU cuenta de Google. Solo lee correos y entrega los datos
- * a tu app cuando ella los pide con tu código secreto.
- *
- * Pasos (una sola vez, mejor desde un computador):
- *  1. Implementar > Nueva implementación > Tipo: Aplicación web.
- *     Ejecutar como: Yo. Quién tiene acceso: Cualquier usuario (Anyone). Implementar y autorizar.
- *  2. Arriba elige la función "configurar" y toca Ejecutar.
- *  3. Copia el enlace que aparece en el registro y pégalo en la app (Presupuesto > Avisos por correo).
- */
-
-// Qué correos leer. Si tus avisos llegan desde otra dirección, cámbiala aquí.
 var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro} newer_than:60d';
 
 function configurar() {
@@ -18,7 +5,7 @@ function configurar() {
   if (!p.getProperty('TOKEN')) p.setProperty('TOKEN', Utilities.getUuid().replace(/-/g, ''));
   var url = ScriptApp.getService().getUrl();
   if (!url) {
-    Logger.log('Primero haz el paso 1: Implementar > Nueva implementación > Aplicación web.');
+    Logger.log('Primero implementa como Aplicación web: Implementar, Nueva implementación.');
     return;
   }
   Logger.log('Copia este enlace completo y pégalo en la app:');
@@ -61,7 +48,6 @@ function parsear_(m) {
   var subj = m.getSubject() || '';
   var body = (m.getPlainBody() || '').replace(/\s+/g, ' ').trim();
   var txt = subj + ' | ' + body;
-  // ignora abonos y transferencias recibidas
   if (/abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;
   var NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
   var mm = txt.match(new RegExp('(?:por|monto:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
@@ -98,7 +84,6 @@ function parsear_(m) {
   };
 }
 
-// Valor del dólar observado (mindicador.cl), guardado 6 horas. Si falla, usa un valor aproximado.
 function dolar_() {
   var c = CacheService.getScriptCache(), v = c.get('USD');
   if (v) return Number(v);
