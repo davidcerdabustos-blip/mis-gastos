@@ -563,7 +563,7 @@ function renderCalc(){
   const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
   const near = annualDue();
   const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || near.includes(d) ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
-  const budget = config.cats.reduce((s,c)=>s+(isCardCat(c) ? 0 : c.id==="deudas" ? debtsBudget : bud(c, mkey(todayISO()))),0), cuotas = 0, card = cardInfo().dueNow;
+  const budget = config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, mkey(todayISO()))),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
