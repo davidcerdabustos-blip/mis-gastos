@@ -1847,7 +1847,7 @@ async function syncGmail(manual){
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let res;
     try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
-    catch(ne){ throw {msg:"No pude conectarme con el script. Suele pasar cuando el acceso no está en «Cualquier usuario»: en el script toca Implementar → Gestionar implementaciones → editar (lápiz) → Quién tiene acceso: Cualquier usuario → Implementar."}; }
+    catch(ne){ throw {msg:"No pude conectarme con el script. Revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
     const body = await res.text();
     let data;
     try { data = JSON.parse(body); }
