@@ -785,6 +785,7 @@ $("sheet").addEventListener("submit",async e=>{
 $("fDel").onclick = ()=>{
   const b = $("fDel");
   if (!b.dataset.armed){ b.dataset.armed="1"; b.textContent="¿Seguro?"; return; }
+  if (editing.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), editing.gid].slice(-500));
   const key = mkey(editing.date); const l = removeFrom(key, editing.id);
   if (key===viewMonth) items = l; closeSheet(); render();
 };
@@ -1350,7 +1351,7 @@ $("gmSave").onclick = ()=>{
 async function syncGmail(manual){
   const u = LS.get("gmailUrl"); if (!u || gmBusy) return;
   if (/\/dev(?:[?#]|$)/.test(u.split("?")[0]+"?")){ if (manual) $("gmState").textContent = "El enlace guardado es el de prueba (/dev). Pega el de «Aplicación web» (termina en /exec) y toca Guardar."; return; }
-  if (!manual && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
+  if (!manual && LS.get("gmailV")===5 && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   try{
@@ -1392,7 +1393,8 @@ async function syncGmail(manual){
       daps++;
     }
     if (daps){ pruneDaps(); saveWealth(); }
-    const fresh = all.filter(x=>(!x.kind || x.kind==="gasto") && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+    const gone = new Set(LS.get("gmailDeleted")||[]);
+    const fresh = all.filter(x=>(!x.kind || x.kind==="gasto") && !seen.has(x.id) && !gone.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
     const by = {};
     fresh.forEach(x=>{ (by[mkey(x.date)] = by[mkey(x.date)]||[]).push(x); });
     let added = 0;
