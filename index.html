@@ -562,7 +562,7 @@ function renderCalc(){
   // y las deudas tipo tarjeta. Las deudas anuales que vencen pronto también van en su propia línea.
   const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
   const near = annualDue();
-  const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || near.includes(d) ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+  const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || d.annual ? 0 : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
   const budget = config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, mkey(todayISO()))),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
@@ -651,7 +651,9 @@ function markCardPaid(){
   render(); renderWealth();
 }
 // cuotas mensuales; una deuda con cuota anual (Fondo Solidario) aparta 1/12 cada mes
-const debtCuotas = () => Math.round(wealth.debts.reduce((s,d)=> s + (cashMode() && d.type==="tarjeta" ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+// Cuotas mensuales de deudas. Las anuales (Fondo Solidario) no se reparten: cuentan completas en el mes en que vencen.
+const debtCuotas = () => Math.round(wealth.debts.reduce((s,d)=> s + (cashMode() && d.type==="tarjeta" ? 0 : d.annual ? 0 : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+const debtCuotasFor = k => debtCuotas() + wealth.debts.reduce((s,d)=> s + (d.annual && (d.balance||0)>0 && d.dueDate && mkey(d.dueDate)===k ? (d.cuota||0) : 0), 0);
 const annualDue = () => wealth.debts.filter(d=>d.annual && d.dueDate && (d.balance||0)>0 && dayDiff(todayISO(), d.dueDate)<=45);
 function payAnnual(d){
   const cur = mkey(todayISO());
@@ -741,7 +743,7 @@ const DOW = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
 // si no hay ninguno, el valor general de la categoría. Cuotas de deudas y pago de tarjeta se calculan solos.
 const isAutoCat = c => c.locked || (cashMode() && (c.id==="tarjeta" || c===(config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name)))));
 function bud(c, k){
-  k = k || viewMonth; if (isAutoCat(c)) return c.budget||0;
+  k = k || viewMonth; if (c.id==="deudas" && c.locked) return debtCuotasFor(k); if (isAutoCat(c)) return c.budget||0;
   const B = config.budgets || {}; let best = null;
   for (const m in B) if (m<=k && B[m] && Object.prototype.hasOwnProperty.call(B[m], c.id) && (!best || m>best)) best = m;
   return best ? (B[best][c.id]||0) : (c.budget||0);
@@ -1013,7 +1015,7 @@ function renderTotals(){
   const budget = budTotal(viewMonth), inc = config.income||0;
   const t = $("totals"); t.replaceChildren(...[
     el("div",{}, el("span",{},"Total presupuestado para "+MONTHS[+viewMonth.slice(5)-1].toLowerCase()), el("b",{},fmt(budget))),
-    debtCuotas() ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotas()))) : null,
+    debtCuotasFor(viewMonth) ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotasFor(viewMonth)))) : null,
     inc ? (()=>{ const left = inc-budget; return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
   ].filter(Boolean));
 }
@@ -1632,7 +1634,7 @@ function renderWealth(){
           el("div",{class:"amt num"}, fmt(d.balance), el("small",{}, `cuota anual ${fmt(d.cuota)}`))),
         el("div",{class:"meta num"},
           d.dueDate ? el("span",{}, `Vence ${fmtDate(d.dueDate)}`) : null,
-          el("span",{}, `Apartas ${fmt(Math.round((d.cuota||0)/12))} al mes en el presupuesto`),
+          el("span",{}, d.dueDate ? `Se suma completa al presupuesto de ${MONTHS[+d.dueDate.slice(5,7)-1].toLowerCase()}` : "Se suma completa el mes en que vence"),
           justPaid ? el("span",{class:"pill ok"},"Pagada ✓") : left!==null && left<0 ? el("span",{class:"pill bad"},"Vencida") : left!==null && left<=30 ? el("span",{class:"pill warn"}, left===0?"Vence hoy":`En ${left} días`) : null),
         el("div",{class:"acts"},
           el("button",{type:"button",class:justPaid?"":"pri",onclick:()=>payAnnual(d)}, justPaid ? "Deshacer pago" : "Pagué la cuota anual"),
