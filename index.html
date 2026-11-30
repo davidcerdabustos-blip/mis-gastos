@@ -1563,9 +1563,15 @@ pruneDaps(); saveWealth();
       if (!x || !x.name || wealth.debts.some(y=>(y.name||"").toLowerCase()===x.name.toLowerCase())) return;
       wealth.debts.push(Object.assign({id:uid()}, x)); done.push(x.name);
     });
+    (d.fixed||[]).forEach(x=>{
+      if (!x || !x.name || !x.amount || (config.fixed||[]).some(y=>y.name.toLowerCase()===x.name.toLowerCase())) return;
+      const cat = config.cats.some(c=>c.id===x.cat) ? x.cat : (config.cats.find(c=>c.id==="cuentas")||config.cats[0]||{}).id;
+      config.fixed = [...(config.fixed||[]), Object.assign({id:uid(), pay:"debito", from:mkey(todayISO())}, x, {cat})]; done.push(x.name);
+    });
+    if ((d.fixed||[]).length) saveConfig();
     if (d.cardStmt && d.cardStmt.date){ const cur = LS.get("cardStmt"); if (!cur || cur.date < d.cardStmt.date){ LS.set("cardStmt", Object.assign({paid:false}, d.cardStmt)); done.push("estado de cuenta de la tarjeta"); } }
     saveWealth();
-    setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Míralo en Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
+    setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Revísalo en Presupuesto y Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
   }catch(e){ setTimeout(()=>setSync("No pude leer ese enlace de importación."), 300); }
   history.replaceState(null, "", location.pathname + location.search);
 })();
