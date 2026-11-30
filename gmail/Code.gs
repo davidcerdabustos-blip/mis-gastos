@@ -1,4 +1,4 @@
-var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:60d';
+var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
 function configurar() {
@@ -8,7 +8,7 @@ function configurar() {
 
 function probar() {
   var items = leer_(0);
-  Logger.log(items.length + ' avisos encontrados (compras, traspasos y depósitos a plazo).');
+  Logger.log(items.length + ' avisos encontrados en los últimos 13 meses (compras, traspasos y depósitos a plazo).');
   items.slice(0, 5).forEach(function (x) { Logger.log(JSON.stringify(x)); });
 }
 
@@ -25,7 +25,13 @@ function leer_(since) {
   var q = BUSQUEDA;
   if (since) q += ' after:' + Utilities.formatDate(new Date(since - 2 * 86400000), 'GMT', 'yyyy/MM/dd');
   var out = [], ids = {};
-  GmailApp.search(q, 0, 100).forEach(function (t) {
+  var threads = [];
+  for (var start = 0; start < 1000; start += 100) {
+    var page = GmailApp.search(q, start, 100);
+    threads = threads.concat(page);
+    if (page.length < 100) break;
+  }
+  threads.forEach(function (t) {
     t.getMessages().forEach(function (m) {
       if (since && m.getDate().getTime() < since - 2 * 86400000) return;
       var it = parsear_(m);

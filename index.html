@@ -1271,7 +1271,7 @@ async function syncGmail(manual){
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   try{
-    if (LS.get("gmailV")!==2){ LS.set("gmailSince", Date.now() - 60*86400000); LS.set("gmailV", 2); }
+    if (LS.get("gmailV")!==3){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailV", 3); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let res;
     try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
@@ -1325,7 +1325,7 @@ async function syncGmail(manual){
       saveMonth(k, list);
       if (k===viewMonth) items = list;
     }
-    LS.set("gmailSeen", [...seen].slice(-800));
+    LS.set("gmailSeen", [...seen].slice(-3000));
     LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now());
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"traspaso":"traspasos"} entre tus cuentas` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
