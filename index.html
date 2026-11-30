@@ -351,7 +351,8 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     <h2 style="margin-top:6px">Ingreso del mes <small>opcional</small></h2>
     <div class="panel"><div class="brow"><div class="nm">Sueldo u otros ingresos</div><div class="money"><span>$</span><input id="income" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Ingreso mensual"></div></div></div>
 
-    <h2>Presupuesto por categoría <small>cada mes</small></h2>
+    <h2>Presupuesto de <span id="budMonth"></span> <small>cambia de mes arriba</small></h2>
+    <p class="hint" style="margin:-4px 0 8px">Cada mes tiene su propio presupuesto. Un mes nuevo parte con el del mes anterior; lo que cambies aquí vale para este mes y los siguientes, no para los anteriores.</p>
     <div class="panel" id="budgetRows"></div>
     <form class="addcat" id="addCatForm">
       <input id="newCat" placeholder="Nueva categoría, ej: Mascotas" maxlength="28" aria-label="Nueva categoría">
@@ -559,7 +560,7 @@ function renderCalc(){
   const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
   const near = annualDue();
   const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || near.includes(d) ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
-  const budget = config.cats.reduce((s,c)=>s+(isCardCat(c) ? 0 : c.id==="deudas" ? debtsBudget : (c.budget||0)),0), cuotas = 0, card = cardInfo().dueNow;
+  const budget = config.cats.reduce((s,c)=>s+(isCardCat(c) ? 0 : c.id==="deudas" ? debtsBudget : bud(c, mkey(todayISO()))),0), cuotas = 0, card = cardInfo().dueNow;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
@@ -715,6 +716,20 @@ function watchMonth(){
 // ---------- render: mes ----------
 const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+// Presupuesto por mes: config.budgets["AAAA-MM"][idCategoría]. Un mes sin cambios usa el último mes anterior que tenga;
+// si no hay ninguno, el valor general de la categoría. Cuotas de deudas y pago de tarjeta se calculan solos.
+const isAutoCat = c => c.locked || (cashMode() && (c.id==="tarjeta" || c===(config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name)))));
+function bud(c, k){
+  k = k || viewMonth; if (isAutoCat(c)) return c.budget||0;
+  const B = config.budgets || {}; let best = null;
+  for (const m in B) if (m<=k && B[m] && Object.prototype.hasOwnProperty.call(B[m], c.id) && (!best || m>best)) best = m;
+  return best ? (B[best][c.id]||0) : (c.budget||0);
+}
+function setBud(c, v, k){
+  k = k || viewMonth; if (c.locked) return; if (isAutoCat(c)){ c.budget = v; return; }
+  config.budgets = config.budgets || {}; (config.budgets[k] = config.budgets[k] || {})[c.id] = v;
+}
+const budTotal = (k, skip) => config.cats.reduce((s,c)=>s+(skip && skip(c) ? 0 : bud(c,k)),0);
 const catById = id => config.cats.find(c=>c.id===id) || {id, name:"Sin categoría", color:"#64748B", budget:0};
 const initials = s => s.split(/[\s/]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
 
@@ -729,7 +744,7 @@ function render(){
   const [y,m] = viewMonth.split("-").map(Number);
   $("monthLbl").textContent = innerWidth<400 ? `${MONTHS[m-1].slice(0,3)} ${y}` : `${MONTHS[m-1]} ${y}`;
   const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
-  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0);
+  const budget = budTotal(viewMonth);
   const income = config.income||0;
   const daysIn = new Date(y,m,0).getDate();
   const isCur = viewMonth===mkey(todayISO());
@@ -782,8 +797,8 @@ function render(){
   // categorías
   const byCat = {}; items.filter(counts).forEach(x=>{ byCat[x.cat]=(byCat[x.cat]||0)+x.amount; });
   const extra = Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById);
-  const list = [...config.cats, ...extra].filter(c=>(c.budget||0)>0 || byCat[c.id])
-    .sort((a,b)=>(byCat[b.id]||0)-(byCat[a.id]||0) || (b.budget||0)-(a.budget||0));
+  const list = [...config.cats, ...extra].filter(c=>bud(c)>0 || byCat[c.id])
+    .sort((a,b)=>(byCat[b.id]||0)-(byCat[a.id]||0) || bud(b)-bud(a));
   const cats = $("cats"); cats.replaceChildren();
   $("catHint").textContent = budget ? "toca para ver el detalle" : "";
   const fxm = fixedForMonth(viewMonth);
@@ -792,7 +807,7 @@ function render(){
     cats.append(el("div",{class:"empty"}, el("b",{},"Sin gastos todavía"), "Sube tu cartola y los clasifico por ti."));
   }
   list.forEach(c=>{
-    const s = byCat[c.id]||0, b = c.budget||0, r = b ? s/b : 0, open = openCats.has(c.id);
+    const s = byCat[c.id]||0, b = bud(c), r = b ? s/b : 0, open = openCats.has(c.id);
     let pill = null, color = c.color;
     if (b && r>1){ pill = el("span",{class:"pill bad"},`+${fmt(s-b)}`); }
     else if (b && r>=0.85){ pill = el("span",{class:"pill warn"},`${Math.round(r*100)}%`); }
@@ -974,9 +989,9 @@ $("fixEdit").onclick = ()=>{ show("pres"); setTimeout(()=>$("fixedRows").scrollI
 let budgetTimer = null;
 function queueConfigSave(){ clearTimeout(budgetTimer); budgetTimer = setTimeout(saveConfig, 600); }
 function renderTotals(){
-  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), inc = config.income||0;
+  const budget = budTotal(viewMonth), inc = config.income||0;
   const t = $("totals"); t.replaceChildren(...[
-    el("div",{}, el("span",{},"Total presupuestado"), el("b",{},fmt(budget))),
+    el("div",{}, el("span",{},"Total presupuestado para "+MONTHS[+viewMonth.slice(5)-1].toLowerCase()), el("b",{},fmt(budget))),
     debtCuotas() ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotas()))) : null,
     inc ? (()=>{ const left = inc-budget; return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
   ].filter(Boolean));
@@ -985,13 +1000,14 @@ function renderBudget(){
   try{ renderFixed(); }catch(e){}
   if (document.activeElement && $("viewPres").contains(document.activeElement) && document.activeElement.tagName==="INPUT") { renderTotals(); return; }
   $("income").value = dotted(config.income||0);
+  $("budMonth").textContent = `${MONTHS[+viewMonth.slice(5)-1]} ${viewMonth.slice(0,4)}`;
   const rows = $("budgetRows"); rows.replaceChildren();
   config.cats.forEach(c=>{
     const nameIn = el("input",{value:c.name,maxlength:"28","aria-label":"Nombre de categoría",id:"n-"+c.id});
     nameIn.addEventListener("input",()=>{ c.name = nameIn.value.trim() || c.name; queueConfigSave(); render(); });
-    const amtIn = el("input",{value:dotted(c.budget),inputmode:"numeric",placeholder:"0",autocomplete:"off","aria-label":"Presupuesto de "+c.name,id:"b-"+c.id});
+    const amtIn = el("input",{value:dotted(bud(c)),inputmode:"numeric",placeholder:"0",autocomplete:"off","aria-label":"Presupuesto de "+c.name,id:"b-"+c.id});
     if (c.locked){ amtIn.readOnly = true; amtIn.title = "Se calcula con las cuotas de tus deudas (Patrimonio)"; }
-    amtIn.addEventListener("input",()=>{ c.budget = digits(amtIn.value); amtIn.value = dotted(c.budget); renderTotals(); render(); queueConfigSave(); });
+    amtIn.addEventListener("input",()=>{ const v = digits(amtIn.value); setBud(c, v); amtIn.value = dotted(v); renderTotals(); render(); queueConfigSave(); });
     const del = el("button",{class:"x",type:"button","aria-label":"Quitar "+c.name, title:"Quitar categoría"},"✕");
     del.addEventListener("click",()=>{
       if (del.dataset.armed){ config.cats = config.cats.filter(z=>z!==c); saveConfig(); renderBudget(); render(); }
@@ -1022,6 +1038,7 @@ $("tabMes").onclick = ()=>show("mes"); $("tabPres").onclick = ()=>show("pres"); 
 function shiftMonth(d){
   let [y,m] = viewMonth.split("-").map(Number); m+=d; if(m<1){m=12;y--;} if(m>12){m=1;y++;}
   viewMonth = `${y}-${pad(m)}`; watchMonth();
+  if (!$("viewPres").hidden) renderBudget();
 }
 $("prevM").onclick = ()=>shiftMonth(-1); $("nextM").onclick = ()=>shiftMonth(1);
 
@@ -1154,9 +1171,9 @@ async function downloadMonth(){
   const rows = list.map(x=>({"Fecha": new Date(x.date+"T12:00:00"), "Detalle": x.note||"", "Categoría": catById(x.cat).name, "Medio de pago": payName(x.pay||"debito"), "Origen": SRC_NAME[x.src]||"A mano", "Monto": x.amount, "Cuenta en el mes": counts(x) ? "Sí" : "No (se paga con la tarjeta)"}));
   const byCat = {}; list.filter(counts).forEach(x=>{ byCat[x.cat] = (byCat[x.cat]||0)+x.amount; });
   const cats = [...config.cats, ...Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById)];
-  const res = cats.filter(c=>byCat[c.id] || c.budget).map(c=>({"Categoría": c.name, "Gastado": byCat[c.id]||0, "Presupuesto": c.budget||0, "Diferencia": (c.budget||0)-(byCat[c.id]||0)}));
+  const res = cats.filter(c=>byCat[c.id] || bud(c)).map(c=>({"Categoría": c.name, "Gastado": byCat[c.id]||0, "Presupuesto": bud(c), "Diferencia": bud(c)-(byCat[c.id]||0)}));
   const total = list.filter(counts).reduce((s,x)=>s+x.amount,0);
-  res.push({"Categoría":"TOTAL", "Gastado": total, "Presupuesto": config.cats.reduce((s,c)=>s+(c.budget||0),0), "Diferencia": config.cats.reduce((s,c)=>s+(c.budget||0),0)-total});
+  res.push({"Categoría":"TOTAL", "Gastado": total, "Presupuesto": budTotal(viewMonth), "Diferencia": budTotal(viewMonth)-total});
   PAYS.forEach(p=>{ const t = list.filter(x=>(x.pay||"debito")===p.id).reduce((s,x)=>s+x.amount,0); if (t) res.push({"Categoría": "Con "+p.short.toLowerCase(), "Gastado": t}); });
   try{
     await loadScript(XLSX_URL);
