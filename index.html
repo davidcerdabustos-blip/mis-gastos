@@ -487,7 +487,8 @@ function renderCalc(){
   const inc = config.income||0;
   $("cSueldoTx").textContent = inc ? `Sumar el sueldo: ${fmt(inc)} (si aún no llega)` : "Sumar el sueldo (anótalo en Presupuesto → Ingreso del mes)";
   $("cSueldoIn").checked = !!st.sueldoIn; $("cSueldoIn").disabled = !inc;
-  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = 0, card = cardInfo().dueNow;
+  const cid = cashMode() && (config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name)) || {}).id;
+  const budget = config.cats.reduce((s,c)=>s+(c.id===cid ? 0 : (c.budget||0)),0), cuotas = 0, card = cardInfo().dueNow;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
@@ -524,9 +525,33 @@ function cardInfo(){
   }
   return {owed, n, from, dueNow: owed};
 }
+// Modo caja: el gasto del mes cuenta lo que sale de tu cuenta. Las compras con crédito se ven, pero cuentan cuando pagas la tarjeta.
+const cashMode = () => config.cardMode !== "compra";
+const counts = x => !(cashMode() && x.pay==="credito");
+const CARDPAY_RE = /PAGO AUTOMATICO (?:VISA|MASTER|TARJ)|PAGO (?:DE )?TARJETA|PAGO TC\b|PAGO AUTOMATICO VISA/i;
+function cardCat(){
+  let c = config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name));
+  if (!c){ c = {id:"tarjeta", name:"Pago tarjeta de crédito", color:"#7C3AED", budget:0}; config.cats.push(c); saveConfig(); }
+  return c.id;
+}
+function setCardBudget(total){ if (!cashMode() || !total) return; const id = cardCat(), c = config.cats.find(z=>z.id===id); if (c && c.budget!==total){ c.budget = total; saveConfig(); } }
+function addCardPayment(amount, date, src, extra){
+  const k = mkey(date), list = loadMonthLocal(k);
+  if (list.some(x=>x.cat===cardCat() && x.amount===amount && Math.abs(dayDiff(x.date, date))<=5)) return false;
+  saveMonth(k, [...list, Object.assign({id:uid(), amount, cat:cardCat(), pay:"debito", note:"Pago tarjeta de crédito", date, ts:Date.now(), src}, extra||{})]);
+  if (k===viewMonth) items = loadMonthLocal(k);
+  return true;
+}
 function markCardPaid(){
   const st = LS.get("cardStmt");
-  if (st && st.date){ st.paid = !st.paid; LS.set("cardStmt", st); render(); renderWealth(); return; }
+  if (st && st.date){
+    st.paid = !st.paid;
+    if (cashMode()){
+      if (st.paid){ st.payDate = todayISO(); addCardPayment(st.total, st.payDate, "pagotc", {stmt:st.date}); }
+      else { const k = mkey(st.payDate||todayISO()); saveMonth(k, loadMonthLocal(k).filter(x=>!(x.src==="pagotc" && x.stmt===st.date))); if (k===viewMonth) items = loadMonthLocal(k); }
+    }
+    LS.set("cardStmt", st); render(); renderWealth(); return;
+  }
   const prev = LS.get("cardPaid"), tmr = addDays(todayISO(),1);
   if (prev===tmr){ const back = LS.get("cardPaidPrev"); if (back) LS.set("cardPaid", back); else try{ localStorage.removeItem("gastos:cardPaid"); }catch(e){} }
   else { LS.set("cardPaidPrev", prev||""); LS.set("cardPaid", tmr); }
@@ -632,7 +657,7 @@ function el(tag, attrs, ...kids){
 function render(){
   const [y,m] = viewMonth.split("-").map(Number);
   $("monthLbl").textContent = `${MONTHS[m-1]} ${y}`;
-  const spent = items.reduce((s,x)=>s+x.amount,0);
+  const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
   const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0);
   const income = config.income||0;
   const daysIn = new Date(y,m,0).getDate();
@@ -646,7 +671,12 @@ function render(){
   renderDapAlert();
   const cr = items.filter(x=>x.pay==="credito").reduce((s,x)=>s+x.amount,0), ci = cardInfo();
   $("cardNote").hidden = !cr && !ci.owed;
-  if (ci.st){
+  if (cashMode()){
+    const left = ci.due ? dayDiff(todayISO(), ci.due) : null;
+    $("cardNoteTx").textContent = (cr ? `Compraste ${fmt(cr)} con la tarjeta este mes: no se suman aquí, cuentan cuando pagas la tarjeta. ` : "") +
+      (ci.st ? (ci.st.paid ? "Tarjeta pagada ✓ (ya está en tus gastos)." : `Paga ${fmt(ci.dueNow)} de la tarjeta hasta el ${fmtDate(ci.due)}` + (left!==null && left>=0 && left<=5 ? ` (${left===0?"hoy":left===1?"mañana":"en "+left+" días"})` : "") + ".") : "");
+    $("cardPaidBtn").textContent = ci.st && ci.st.paid ? "Deshacer pago" : "Ya pagué la tarjeta"; $("cardPaidBtn").hidden = !ci.st;
+  } else if (ci.st){
     const left = ci.due ? dayDiff(todayISO(), ci.due) : null;
     $("cardNoteTx").textContent = `Débito ${fmt(spent-cr)} · Crédito ${fmt(cr)}. ` + (ci.st.paid ? `Tarjeta pagada ✓ · Deuda total en la tarjeta ${fmt(ci.owed)}.` : `Paga ${fmt(ci.dueNow)} de la tarjeta hasta el ${fmtDate(ci.due)}` + (left!==null && left>=0 && left<=5 ? ` (${left===0?"hoy":left===1?"mañana":"en "+left+" días"})` : "") + ` · Deuda total ${fmt(ci.owed)}. Ese pago no se suma de nuevo como gasto.`);
     $("cardPaidBtn").textContent = ci.st.paid ? "Deshacer" : "Ya pagué la tarjeta"; $("cardPaidBtn").hidden = false;
@@ -677,7 +707,7 @@ function render(){
   }
 
   // categorías
-  const byCat = {}; items.forEach(x=>{ byCat[x.cat]=(byCat[x.cat]||0)+x.amount; });
+  const byCat = {}; items.filter(counts).forEach(x=>{ byCat[x.cat]=(byCat[x.cat]||0)+x.amount; });
   const extra = Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById);
   const list = [...config.cats, ...extra].filter(c=>(c.budget||0)>0 || byCat[c.id])
     .sort((a,b)=>(byCat[b.id]||0)-(byCat[a.id]||0) || (b.budget||0)-(a.budget||0));
@@ -703,7 +733,8 @@ function render(){
   const pays = $("pays"); pays.replaceChildren();
   PAYS.forEach(p=>{
     const its = items.filter(x=>(x.pay||"debito")===p.id), tot = its.reduce((s,x)=>s+x.amount,0);
-    pays.append(el("div",{class:"pay"}, el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, its.length ? (spent?Math.round(tot/spent*100):0)+"% del gasto" : "sin uso")));
+    const off = cashMode() && p.id==="credito";
+    pays.append(el("div",{class:"pay"}, el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, !its.length ? "sin uso" : off ? "se paga el próximo mes" : (spent?Math.round(tot/spent*100):0)+"% del gasto")));
   });
 
   // movimientos
@@ -717,7 +748,7 @@ function render(){
   const groups = {}; sorted.forEach(x=>{ (groups[x.date]=groups[x.date]||[]).push(x); });
   Object.keys(groups).forEach(date=>{
     const d = new Date(date+"T12:00:00");
-    const tot = groups[date].reduce((s,x)=>s+x.amount,0);
+    const tot = groups[date].filter(counts).reduce((s,x)=>s+x.amount,0);
     const lbl = date===todayISO() ? "Hoy" : `${DOW[d.getDay()]} ${d.getDate()}`;
     moves.append(el("div",{class:"day num"}, el("span",{},lbl), el("span",{},fmt(tot))));
     const box = el("div",{class:"list"});
@@ -725,8 +756,8 @@ function render(){
       const c = catById(x.cat);
       box.append(el("button",{class:"item",type:"button",onclick:()=>openSheet(x)},
         el("span",{class:"ic",style:`background:${c.color}22;color:${c.color}`}, initials(c.name)),
-        el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, [x.note ? c.name : "", payName(x.pay||"debito")].filter(Boolean).join(" · "))),
-        el("span",{class:"v num"}, fmt(x.amount))));
+        el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, [x.note ? c.name : "", payName(x.pay||"debito"), counts(x) ? "" : "se paga con la tarjeta"].filter(Boolean).join(" · "))),
+        el("span",{class:"v num", style: counts(x) ? "" : "opacity:.55"}, fmt(x.amount))));
     });
     moves.append(box);
   });
@@ -909,22 +940,22 @@ function loadScript(src){
   return libs[src] || (libs[src] = new Promise((ok,ko)=>{ const t=document.createElement("script"); t.src=src; t.onload=ok; t.onerror=()=>{ delete libs[src]; ko(new Error("lib")); }; document.head.append(t); }));
 }
 const XLSX_URL = "vendor/xlsx.full.min.js";
-const SRC_NAME = {gmail:"Aviso por correo", cartola:"Cartola", fijo:"Gasto fijo", deuda:"Cuota de deuda"};
+const SRC_NAME = {gmail:"Aviso por correo", cartola:"Cartola", fijo:"Gasto fijo", deuda:"Cuota de deuda", pagotc:"Pago de tarjeta"};
 async function downloadMonth(){
   const [y,m] = viewMonth.split("-").map(Number), name = `gastos-${viewMonth}`;
   const list = [...items].sort((a,b)=>a.date.localeCompare(b.date) || a.ts-b.ts);
-  const rows = list.map(x=>({"Fecha": new Date(x.date+"T12:00:00"), "Detalle": x.note||"", "Categoría": catById(x.cat).name, "Medio de pago": payName(x.pay||"debito"), "Origen": SRC_NAME[x.src]||"A mano", "Monto": x.amount}));
-  const byCat = {}; list.forEach(x=>{ byCat[x.cat] = (byCat[x.cat]||0)+x.amount; });
+  const rows = list.map(x=>({"Fecha": new Date(x.date+"T12:00:00"), "Detalle": x.note||"", "Categoría": catById(x.cat).name, "Medio de pago": payName(x.pay||"debito"), "Origen": SRC_NAME[x.src]||"A mano", "Monto": x.amount, "Cuenta en el mes": counts(x) ? "Sí" : "No (se paga con la tarjeta)"}));
+  const byCat = {}; list.filter(counts).forEach(x=>{ byCat[x.cat] = (byCat[x.cat]||0)+x.amount; });
   const cats = [...config.cats, ...Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById)];
   const res = cats.filter(c=>byCat[c.id] || c.budget).map(c=>({"Categoría": c.name, "Gastado": byCat[c.id]||0, "Presupuesto": c.budget||0, "Diferencia": (c.budget||0)-(byCat[c.id]||0)}));
-  const total = list.reduce((s,x)=>s+x.amount,0);
+  const total = list.filter(counts).reduce((s,x)=>s+x.amount,0);
   res.push({"Categoría":"TOTAL", "Gastado": total, "Presupuesto": config.cats.reduce((s,c)=>s+(c.budget||0),0), "Diferencia": config.cats.reduce((s,c)=>s+(c.budget||0),0)-total});
   PAYS.forEach(p=>{ const t = list.filter(x=>(x.pay||"debito")===p.id).reduce((s,x)=>s+x.amount,0); if (t) res.push({"Categoría": "Con "+p.short.toLowerCase(), "Gastado": t}); });
   try{
     await loadScript(XLSX_URL);
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.json_to_sheet(rows, {cellDates:true, dateNF:"dd/mm/yyyy"});
-    ws["!cols"] = [{wch:11},{wch:38},{wch:20},{wch:12},{wch:16},{wch:12}];
+    ws["!cols"] = [{wch:11},{wch:38},{wch:20},{wch:12},{wch:16},{wch:12},{wch:26}];
     for (let r=1; r<=rows.length; r++){ const a = ws[XLSX.utils.encode_cell({r, c:0})]; if (a) a.z = "dd/mm/yyyy"; const b = ws[XLSX.utils.encode_cell({r, c:5})]; if (b) b.z = "#,##0"; }
     XLSX.utils.book_append_sheet(wb, ws, "Gastos");
     const wr = XLSX.utils.json_to_sheet(res); wr["!cols"] = [{wch:24},{wch:12},{wch:12},{wch:12}];
@@ -985,7 +1016,7 @@ function toISO(str){
   if (!m[3] && iso>todayISO()) iso = `${y-1}-${pad(mo)}-${pad(d)}`;
   return iso;
 }
-const SKIP_RE = /PAGO AUTOMATICO (?:VISA|MASTER|TARJ)|TEF A CUENTA\b|CANCELACION DEP|ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO TARJETA|PAGO TC\b|PAGO DE TARJETA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
+const SKIP_RE = /TEF A CUENTA\b|CANCELACION DEP|ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
 function heuristicParse(text, pay){
   const lines = text.split(/\r?\n/).filter(l=>l.trim());
   const split = l => l.includes(";") ? l.split(";") : l.includes("\t") ? l.split("\t") : l.split(/\s{2,}/);
@@ -1013,10 +1044,10 @@ function heuristicParse(text, pay){
       desc = line.replace(DATE_RE,"").replace(ISO_RE,"").replace(/-?\$?\s?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|-?\$\s?\d+/g,"").replace(/\s{2,}/g," ").trim();
     }
     desc = desc.replace(/\s+/g," ").trim().replace(/^(?:COMPRAS? (?:NAC(?:IONAL)?|INT(?:ERNACIONAL)?)|COMPRAS?|REDCOMPRA)\s+/i,"");
-    if (!desc || SKIP_RE.test(desc)) continue;
+    if (!desc || SKIP_RE.test(desc) || (CARDPAY_RE.test(desc) && !cashMode())) continue;
     rows.push({date:iso, desc, amount});
   }
-  return rows.filter(r=> (pay!=="credito" && anyNeg) ? r.amount<0 : r.amount>0).map(r=>({date:r.date, desc:r.desc.slice(0,60), amount:Math.abs(r.amount), cat:keywordCat(r.desc)}));
+  return rows.filter(r=> (pay!=="credito" && anyNeg) ? r.amount<0 : r.amount>0).map(r=>({date:r.date, desc:r.desc.slice(0,60), amount:Math.abs(r.amount), cat: CARDPAY_RE.test(r.desc) ? cardCat() : keywordCat(r.desc)}));
 }
 
 function chunks(text, size){
@@ -1068,7 +1099,7 @@ Responde solo con un objeto JSON {"número": "id"}, por ejemplo {"0":"super","1"
 
 ${part.map(({i,r})=>`${i}: ${r.desc} ($${r.amount})`).join("\n")}`;
     const res = provider(key)==="gemini" ? await callGemini(key, prompt) : await callClaude(key, prompt);
-    if (res && typeof res==="object") for (const [i,c] of Object.entries(res)) if (rows[i] && ids.includes(c)) rows[i].cat = c;
+    if (res && typeof res==="object") for (const [i,c] of Object.entries(res)) if (rows[i] && ids.includes(c) && !CARDPAY_RE.test(rows[i].desc)) rows[i].cat = c;
   }
 }
 async function classifyWithClaude(key, text, pay){
@@ -1157,7 +1188,7 @@ async function runImport(getText){
     // traspasos a tus propias cuentas: el banco los marca «TEF A CUENTA <tu nombre>»; con ese nombre se reconocen los demás
     const own = [(String(text||"").toUpperCase().match(/TEF A CUENTA\s+([A-ZÑ]+\s+[A-ZÑ]+)/)||[])[1]].filter(Boolean);
     if (own.length) config.ownName = own[0]; const ownName = own[0] || config.ownName;
-    rows = rows.filter(r=>!SKIP_RE.test(r.desc||"") && !(ownName && /\bTEF\b/i.test(r.desc||"") && String(r.desc).toUpperCase().includes(" A "+ownName)));
+    rows = rows.filter(r=>!SKIP_RE.test(r.desc||"") && !(CARDPAY_RE.test(r.desc||"") && !cashMode()) && !(ownName && /\bTEF\b/i.test(r.desc||"") && String(r.desc).toUpperCase().includes(" A "+ownName)));
     const used = new Set(), words = t => (String(t||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[A-Z]{3,}/g)||[]).filter(w=>!/^(PAGO|CUOTA|COMPRA|SEGURO|LUZ|AGUA|CREDITO|BANCOESTADO)$/.test(w));
     rows.forEach(r=>{
       r.suggested = r.cat;
@@ -1290,7 +1321,7 @@ function stmtForm(st){
       const n = {date:$("stDate").value, due:$("stDue").value, total:digits($("stTotal").value), used:digits($("stUsed").value), paid:false};
       if (!n.date || !n.total){ $("stErr").textContent = "Pon al menos la fecha del estado de cuenta y el monto total facturado a pagar."; return; }
       if (n.used && n.used<n.total) n.used = n.total;
-      LS.set("cardStmt", n); stmtOpen = false; renderWealth(); render();
+      LS.set("cardStmt", n); setCardBudget(n.total); stmtOpen = false; renderWealth(); render();
     }},
     dIn("stDate", st.date, "Fecha estado de cuenta"), dIn("stDue", st.due, "Pagar hasta"),
     mIn("stTotal", st.total, "Monto total facturado a pagar"), mIn("stUsed", st.used, "Cupo utilizado (deuda total)"),
@@ -1606,6 +1637,7 @@ async function syncGmail(manual){
     for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo")){
       seen.add(x.id);
       if (x.kind==="pagotc" && x.date && x.date > (LS.get("cardPaid")||"")) LS.set("cardPaid", x.date);
+      if (x.kind==="pagotc" && cashMode() && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date||"")){ addCardPayment(x.amount, x.date, "gmail", {gid:x.id}); continue; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) continue;
       const k = mkey(x.date), list = await loadMonth(k), n0 = list.length;
       const keep = list.filter(y=>y.gid!==x.id); removed += n0-keep.length;
@@ -1680,7 +1712,7 @@ pruneDaps(); saveWealth();
       config.fixed = [...(config.fixed||[]), Object.assign({id:uid(), pay:"debito", from:mkey(todayISO())}, x, {cat})]; done.push(x.name);
     });
     if ((d.fixed||[]).length) saveConfig();
-    if (d.cardStmt && d.cardStmt.date){ const cur = LS.get("cardStmt"); if (!cur || cur.date < d.cardStmt.date){ LS.set("cardStmt", Object.assign({paid:false}, d.cardStmt)); done.push("estado de cuenta de la tarjeta"); } }
+    if (d.cardStmt && d.cardStmt.date){ const cur = LS.get("cardStmt"); if (!cur || cur.date < d.cardStmt.date){ LS.set("cardStmt", Object.assign({paid:false}, d.cardStmt)); setCardBudget(d.cardStmt.total); done.push("estado de cuenta de la tarjeta"); } }
     saveWealth();
     setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Revísalo en Presupuesto y Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
   }catch(e){ setTimeout(()=>setSync("No pude leer ese enlace de importación."), 300); }
@@ -1688,7 +1720,7 @@ pruneDaps(); saveWealth();
 })();
 (()=>{ // limpieza única de movimientos que no son gasto, traídos con versiones anteriores
   if (LS.get("cleanV")===1) return;
-  const bad = x => (x.src==="cartola" && (/^(PAGO )?AUTOMATICO( VISA)?$/i.test(x.note||"") || SKIP_RE.test(x.note||""))) || (x.src==="gmail" && /entre mis cuentas|rechazad/i.test(x.note||""));
+  const bad = x => (x.src==="cartola" && SKIP_RE.test(x.note||"")) || (x.src==="gmail" && /entre mis cuentas|rechazad/i.test(x.note||""));
   for (let i=0; i<localStorage.length; i++){
     const k = localStorage.key(i); if (!/^gastos:m-\d{4}-\d{2}$/.test(k||"")) continue;
     const mk = k.slice(9), list = loadMonthLocal(mk), keep = list.filter(x=>!bad(x));
@@ -1697,6 +1729,7 @@ pruneDaps(); saveWealth();
   LS.set("cleanV", 1);
 })();
 syncDebtCat(); applyDebts();
+try{ const st0 = LS.get("cardStmt"); if (st0 && st0.total && !st0.paid) setCardBudget(st0.total); }catch(e){}
 applyFixed();
 items = loadMonthLocal(viewMonth);
 render();
