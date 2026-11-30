@@ -360,7 +360,7 @@ html.priv :is(.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill
 
     <h2>Deudas <span class="h2r"><small id="debtCount"></small><button class="linkbtn" id="addDebt" type="button">+ Agregar</button></span></h2>
     <div class="wlist" id="debtList"></div>
-    <p class="hint">Las cuotas de tus deudas se descuentan de tu ingreso en el presupuesto. Si una cuota ya aparece como cargo en tu cartola, no la anotes también como gasto.</p>
+    <p class="hint">Las cuotas suman a tu presupuesto (categoría «Cuotas de deudas»). Desde el próximo mes, el día de pago la cuota se marca pagada y se anota sola como gasto; si no la pagaste, toca el botón para deshacer.</p>
   </main>
 </div>
 
@@ -487,13 +487,13 @@ function renderCalc(){
   const inc = config.income||0;
   $("cSueldoTx").textContent = inc ? `Sumar el sueldo: ${fmt(inc)} (si aún no llega)` : "Sumar el sueldo (anótalo en Presupuesto → Ingreso del mes)";
   $("cSueldoIn").checked = !!st.sueldoIn; $("cSueldoIn").disabled = !inc;
-  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = debtCuotas(), card = cardInfo().owed;
+  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = 0, card = cardInfo().owed;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0);
   const send = disp - need;
   $("cTotals").replaceChildren(...[
     el("div",{}, el("span",{},"Plata disponible"), el("b",{},fmt(disp))),
-    el("div",{}, el("span",{},"− Presupuesto del mes"), el("b",{},fmt(budget))),
+    el("div",{}, el("span",{}, debtCuotas() ? "− Presupuesto del mes (con cuotas)" : "− Presupuesto del mes"), el("b",{},fmt(budget))),
     cuotas ? el("div",{}, el("span",{},"− Cuotas de deudas"), el("b",{},fmt(cuotas))) : null,
     card ? el("div",{}, el("span",{},"− Tarjeta de crédito por pagar"), el("b",{},fmt(card))) : null,
     st.colchon ? el("div",{}, el("span",{},"− Colchón"), el("b",{},fmt(st.colchon))) : null,
@@ -628,7 +628,7 @@ function render(){
     const pctUsed = Math.round(spent/budget*100);
     let sub = `Llevas el ${pctUsed}% del presupuesto`;
     if (isCur && left>0){ const rem = daysIn-dayNow+1; sub += ` · ${fmt(left/rem)} por día hasta fin de mes`; }
-    if (income) sub += ` · Ahorro posible ${fmt(income-Math.max(spent,budget)-debtCuotas())}`;
+    if (income) sub += ` · Ahorro posible ${fmt(income-Math.max(spent,budget))}`;
     $("heroSub").textContent = sub;
     bar.style.width = Math.min(100,spent/budget*100)+"%";
     today.hidden = !isCur; today.style.left = (dayNow/daysIn*100)+"%";
@@ -703,8 +703,8 @@ function renderTotals(){
   const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), inc = config.income||0;
   const t = $("totals"); t.replaceChildren(...[
     el("div",{}, el("span",{},"Total presupuestado"), el("b",{},fmt(budget))),
-    debtCuotas() ? el("div",{}, el("span",{},"Cuotas de deudas"), el("b",{},fmt(debtCuotas()))) : null,
-    inc ? (()=>{ const left = inc-budget-debtCuotas(); return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
+    debtCuotas() ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotas()))) : null,
+    inc ? (()=>{ const left = inc-budget; return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
   ].filter(Boolean));
 }
 function renderBudget(){
@@ -716,13 +716,14 @@ function renderBudget(){
     const nameIn = el("input",{value:c.name,maxlength:"28","aria-label":"Nombre de categoría",id:"n-"+c.id});
     nameIn.addEventListener("input",()=>{ c.name = nameIn.value.trim() || c.name; queueConfigSave(); render(); });
     const amtIn = el("input",{value:dotted(c.budget),inputmode:"numeric",placeholder:"0",autocomplete:"off","aria-label":"Presupuesto de "+c.name,id:"b-"+c.id});
+    if (c.locked){ amtIn.readOnly = true; amtIn.title = "Se calcula con las cuotas de tus deudas (Patrimonio)"; }
     amtIn.addEventListener("input",()=>{ c.budget = digits(amtIn.value); amtIn.value = dotted(c.budget); renderTotals(); render(); queueConfigSave(); });
     const del = el("button",{class:"x",type:"button","aria-label":"Quitar "+c.name, title:"Quitar categoría"},"✕");
     del.addEventListener("click",()=>{
       if (del.dataset.armed){ config.cats = config.cats.filter(z=>z!==c); saveConfig(); renderBudget(); render(); }
       else { del.dataset.armed="1"; del.textContent="¿Quitar?"; del.style.width="auto"; del.style.padding="0 8px"; setTimeout(()=>{ if(del.isConnected){ delete del.dataset.armed; del.textContent="✕"; del.style.cssText=""; } },2500); }
     });
-    rows.append(el("div",{class:"brow"}, el("div",{class:"nm"}, el("i",{class:"dot",style:`background:${c.color}`}), nameIn), el("div",{class:"money"}, el("span",{},"$"), amtIn), del));
+    rows.append(el("div",{class:"brow"}, el("div",{class:"nm"}, el("i",{class:"dot",style:`background:${c.color}`}), nameIn), el("div",{class:"money"}, el("span",{},"$"), amtIn), c.locked ? el("span",{class:"x"}) : del));
   });
   renderTotals();
 }
@@ -1127,13 +1128,30 @@ document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("impScrim").
 
 
 // ---------- patrimonio: inversiones y deudas ----------
-function saveWealth(){ try{ localStorage.setItem("gastos:wealth", JSON.stringify(wealth)); }catch(e){} }
+function saveWealth(){ try{ localStorage.setItem("gastos:wealth", JSON.stringify(wealth)); }catch(e){} syncDebtCat(); }
+// Las cuotas de deudas son una categoría más del presupuesto (su monto se calcula solo)
+function syncDebtCat(){
+  const tot = debtCuotas(); let c = config.cats.find(z=>z.id==="deudas");
+  if (!c && !tot) return;
+  if (!c){ c = {id:"deudas", name:"Cuotas de deudas", color:"#B45309", budget:0, locked:true}; config.cats.push(c); }
+  if (c.budget!==tot || !c.locked){ c.budget = tot; c.locked = true; saveConfig(); }
+}
+// Cuando llega el día de pago, la cuota se marca pagada y se anota como gasto
+function applyDebts(){
+  const today = todayISO(), cur = mkey(today), day = new Date().getDate(); let any = false;
+  wealth.debts.forEach(d=>{
+    if (!d.autoFrom){ const t = new Date(); t.setMonth(t.getMonth()+1); d.autoFrom = mkey(`${t.getFullYear()}-${pad(t.getMonth()+1)}-01`); any = true; }
+    if (d.payDay && d.cuota && (d.left||0)>0 && d.lastPaid!==cur && cur>=d.autoFrom && day>=d.payDay){ payDebt(d, true); any = true; }
+  });
+  if (any) saveWealth();
+  return any;
+}
 const dayDiff = (a,b) => Math.round((new Date(b+"T12:00:00") - new Date(a+"T12:00:00"))/864e5);
 const addDays = (iso,n) => { const d = new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const fmtDate = iso => { const d = new Date(iso+"T12:00:00"); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)} ${d.getFullYear()}`; };
 const pct = n => (Math.round(n*100)/100).toLocaleString("es-CL",{maximumFractionDigits:2})+"%";
 const INV_TYPES = {dap:"Depósito a plazo", fondo:"Fondo mutuo", apv:"APV", otro:"Otra inversión"};
-const DEBT_TYPES = {tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo", hipotecario:"Crédito hipotecario", auto:"Crédito automotriz", linea:"Línea de crédito", otro:"Otra deuda"};
+const DEBT_TYPES = {universitario:"Crédito universitario (CAE / Fondo Solidario)", tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo", hipotecario:"Crédito hipotecario", auto:"Crédito automotriz", linea:"Línea de crédito", otro:"Otra deuda"};
 function dapCalc(d){
   const plazo = Math.max(1, dayDiff(d.start, d.end));
   const rm = d.rateBase==="anual" ? (d.rate||0)/12 : (d.rate||0);
@@ -1219,14 +1237,18 @@ function renewDap(d){
   d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo); delete d.final;
   saveWealth(); renderWealth(); render();
 }
-function payDebt(d){
-  const cur = mkey(todayISO());
+function payDebt(d, quiet){
+  const cur = mkey(todayISO()), tag = d.id+"@"+cur, list = loadMonthLocal(cur);
   if (d.lastPaid===cur){ // deshacer
     d.left = (d.left||0)+1; d.balance = (d.balance||0)+(d.paidAmt||d.cuota||0); d.lastPaid = d.prevPaid||null;
+    saveMonth(cur, list.filter(x=>x.debtId!==tag));
   } else {
-    d.prevPaid = d.lastPaid||null; d.paidAmt = Math.min(d.balance||0, d.cuota||0);
+    d.prevPaid = d.lastPaid||null; d.paidAmt = Math.min(d.balance||0, d.cuota||0) || d.cuota || 0;
     d.left = Math.max(0,(d.left||0)-1); d.balance = Math.max(0,(d.balance||0)-d.paidAmt); d.lastPaid = cur;
+    if (!list.some(x=>x.debtId===tag)) saveMonth(cur, [...list, {id:uid(), amount:d.paidAmt, cat:"deudas", pay:"debito", note:"Cuota "+(d.name||DEBT_TYPES[d.type]||"deuda"), date: d.payDay ? `${cur}-${pad(Math.min(d.payDay, new Date().getDate()))}` : todayISO(), ts:Date.now(), src:"deuda", debtId:tag}]);
   }
+  if (cur===viewMonth) items = loadMonthLocal(cur);
+  if (quiet) return;
   saveWealth(); renderWealth(); renderTotals(); render();
 }
 
@@ -1488,12 +1510,13 @@ async function syncGmail(manual){
   } finally { gmBusy = false; }
 }
 renderGmail();
-document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible"){ if (applyFixed()) render(); syncGmail(false); } });
+document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible"){ if (applyFixed() | applyDebts()) render(); syncGmail(false); } });
 setTimeout(()=>syncGmail(false), 800);
 
 // ---------- inicio ----------
 if (LS.get("dapV")!==2){ wealth.inv = wealth.inv.filter(d=>!d.gid && !d.rolled); LS.set("dapV", 2); LS.set("gmailLast", 0); }
 pruneDaps(); saveWealth();
+syncDebtCat(); applyDebts();
 applyFixed();
 items = loadMonthLocal(viewMonth);
 render();
