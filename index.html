@@ -1838,16 +1838,18 @@ $("gmSave").onclick = ()=>{
 async function syncGmail(manual){
   const u = LS.get("gmailUrl"); if (!u || gmBusy) return;
   if (/\/dev(?:[?#]|$)/.test(u.split("?")[0]+"?")){ if (manual) $("gmState").textContent = "El enlace guardado es el de prueba (/dev). Pega el de «Aplicación web» (termina en /exec) y toca Guardar."; return; }
-  if (!manual && LS.get("gmailV")===5 && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
+  // Máximo una revisión automática cada 10 minutos, también si la anterior falló: cada lectura gasta del límite diario de Gmail.
+  if (!manual && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
+  LS.set("gmailLast", Date.now());
   try{
     const rescan = LS.get("gmailV")!==5;
     if (rescan){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailSeen", []); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let res;
     try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
-    catch(ne){ throw {msg:"No pude conectarme con el script. Revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
+    catch(ne){ throw {msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
     const body = await res.text();
     let data;
     try { data = JSON.parse(body); }

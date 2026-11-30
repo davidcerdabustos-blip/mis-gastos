@@ -7,8 +7,8 @@ function configurar() {
 }
 
 function probar() {
-  var items = leer_(0);
-  Logger.log(items.length + ' avisos encontrados en los últimos 13 meses (compras, traspasos y depósitos a plazo).');
+  var items = leer_(Date.now() - 7 * 86400000);
+  Logger.log(items.length + ' avisos encontrados en los últimos 7 días (compras, traspasos y depósitos a plazo).');
   items.slice(0, 5).forEach(function (x) { Logger.log(JSON.stringify(x)); });
 }
 
@@ -43,13 +43,20 @@ function leer_(since) {
   out.forEach(function (x) { if (x.card && x.pay) cards[x.card] = x.pay; });
   out.forEach(function (x) { if (x.card && !x.pay && cards[x.card]) x.pay = cards[x.card]; });
   props.setProperty('CARDS', JSON.stringify(cards));
-  GmailApp.search(BUSQUEDA_DAP, 0, 50).forEach(function (t) {
-    t.getMessages().forEach(function (m) {
-      if (ids[m.getId()]) return;
-      var it = dap_(m);
-      if (it) out.push(it);
+  // Los depósitos a plazo se leen como máximo una vez cada 12 horas, para no gastar el límite diario de Gmail.
+  var daps = null, cached = props.getProperty('DAPS'), at = Number(props.getProperty('DAPS_AT') || 0);
+  if (since && cached && Date.now() - at < 12 * 3600000) { try { daps = JSON.parse(cached); } catch (e) {} }
+  if (!daps) {
+    daps = [];
+    GmailApp.search(BUSQUEDA_DAP, 0, 50).forEach(function (t) {
+      t.getMessages().forEach(function (m) {
+        var it = dap_(m);
+        if (it) daps.push(it);
+      });
     });
-  });
+    try { props.setProperty('DAPS', JSON.stringify(daps)); props.setProperty('DAPS_AT', String(Date.now())); } catch (e) {}
+  }
+  daps.forEach(function (it) { if (!ids[it.id]) out.push(it); });
   return out;
 }
 
