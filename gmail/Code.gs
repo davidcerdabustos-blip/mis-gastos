@@ -61,6 +61,7 @@ function parsear_(m) {
   var kind = 'gasto';
   var dest = (body.match(/Destino\s*:?\s*Producto\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,40}?)\s*(?:N[°º]|Nro|Numero|Número|Comentario|$)/i) || [])[1] || '';
   if (/rechazad|no (?:se )?pudo (?:ser )?realizar|anulad|revers/i.test(subj + ' ' + body.slice(0, 400))) kind = 'rechazo';
+  else if (/entre mis cuentas|traspaso/i.test(subj + ' ' + body.slice(0, 300))) kind = 'traspaso';
   else if (/tarjeta|cr[eé]dito/i.test(dest) || /pago (?:de )?(?:tu |su )?tarjeta/i.test(txt)) kind = 'pagotc';
   else if (/cuenta ?rut|cuenta ?pro|cuenta vista|cuenta corriente|ahorro|chequera/i.test(dest) && !/destinatario|nombre\s*:/i.test(body)) kind = 'traspaso';
   if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;

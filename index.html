@@ -832,7 +832,10 @@ function applyFixed(){
       const date = `${k}-${pad(Math.min(f.day||1,last))}`, tag = f.id+"@"+k;
       if (date<=today && !gone.has(tag)){
         const list = loadMonthLocal(k);
-        if (!list.some(x=>x.fixId===tag)){ list.push({id:uid(), amount:f.amount, cat:f.cat, pay:f.pay||"debito", note:f.name, date, ts:Date.now()+i, src:"fijo", fixId:tag}); saveMonth(k, list); if (k===viewMonth) items = list; touched = true; }
+        const twin = list.find(x=>x.fixId!==tag && x.amount===f.amount && Math.abs(dayDiff(x.date, date))<=3);
+        const mine = list.find(x=>x.fixId===tag);
+        if (twin && mine){ list.splice(list.indexOf(mine),1); saveMonth(k, list); if (k===viewMonth) items = list; LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), tag].slice(-500)); touched = true; }
+        else if (!mine && !twin){ list.push({id:uid(), amount:f.amount, cat:f.cat, pay:f.pay||"debito", note:f.name, date, ts:Date.now()+i, src:"fijo", fixId:tag}); saveMonth(k, list); if (k===viewMonth) items = list; touched = true; }
       }
       k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
     }
@@ -1054,6 +1057,20 @@ async function callGemini(key, prompt){
   if (a<0 || b<a) return [];
   return JSON.parse(txt.slice(a,b+1));
 }
+async function classifyDescs(key, rows){
+  const ids = catIds(), cats = config.cats.map(c=>`- ${c.id}: ${c.name}`).join("\n");
+  const todo = rows.map((r,i)=>({i, r})).filter(({r})=>{ const k = normKey(r.desc); return !(k && config.rules[k] && ids.includes(config.rules[k])); });
+  for (let s=0; s<todo.length; s+=80){
+    const part = todo.slice(s, s+80);
+    const prompt = `Clasifica estos movimientos de una cuenta bancaria chilena en una de estas categorías (usa el id):
+${cats}
+Responde solo con un objeto JSON {"número": "id"}, por ejemplo {"0":"super","1":"transporte"}.
+
+${part.map(({i,r})=>`${i}: ${r.desc} ($${r.amount})`).join("\n")}`;
+    const res = provider(key)==="gemini" ? await callGemini(key, prompt) : await callClaude(key, prompt);
+    if (res && typeof res==="object") for (const [i,c] of Object.entries(res)) if (rows[i] && ids.includes(c)) rows[i].cat = c;
+  }
+}
 async function classifyWithClaude(key, text, pay){
   const cats = config.cats.map(c=>`- ${c.id}: ${c.name}`).join("\n");
   const rules = Object.entries(config.rules||{}).slice(0,80).map(([k,v])=>`"${k}" → ${v}`).join("\n");
@@ -1113,7 +1130,15 @@ async function runImport(getText){
     let rows = null;
     const key = LS.get("apikey");
     const pn = provName(key);
-    if (key && navigator.onLine !== false){
+    // Si la cartola es una tabla que se lee bien (Excel o CSV), se usan sus filas tal cual: la IA solo elige la categoria.
+    const table = heuristicParse(text, impPay);
+    if (table.length >= 3){
+      rows = table;
+      if (key && navigator.onLine !== false){
+        try { status(`Clasificando con ${pn}…`); await classifyDescs(key, rows); }
+        catch(e){ note = `No pude usar ${pn}; clasifiqué con reglas por comercio.`; }
+      }
+    } else if (key && navigator.onLine !== false){
       try { rows = await classifyWithClaude(key, text, impPay); }
       catch(e){
         if (e && e.status===401) note = `Tu clave de ${pn} no es válida, así que usé reglas básicas. Revísala en Presupuesto.`;
@@ -1143,6 +1168,9 @@ async function runImport(getText){
       // gastos fijos y cuotas que la app anota sola: mismo nombre en el mes (el monto puede variar)
       if (!m) m = list.find(x=>!used.has(x.id) && (x.src==="fijo" || x.src==="deuda") && (x.src==="deuda" ? /PAGO DE CREDITO|CUOTA \d+ DE/i.test(r.desc) : words(x.note).some(w=>rw.has(w))));
       if (m) used.add(m.id);
+      if (m && (m.src==="gmail" || m.src==="cartola") && r.desc && (/notificaci|bancoestado|compra con tarjeta|^aviso/i.test(m.note||"") || (m.src==="cartola" && String(r.desc).toUpperCase().includes(String(m.note||"").toUpperCase()) && r.desc.length>(m.note||"").length))){
+        r.fixNote = {id:m.id, month:mkey(m.date), note:r.desc, cat: keywordCat(r.desc)};
+      }
       r.dup = !!m;
       r.on = !r.dup;
     });
@@ -1178,12 +1206,20 @@ function sumImport(note){
   const on = impRows.filter(r=>r.on), tot = on.reduce((s,r)=>s+r.amount,0);
   $("impSum").replaceChildren(el("span",{}, el("b",{}, `${on.length} de ${impRows.length}`), " gastos seleccionados"), el("b",{class:"num"}, fmt(tot)));
   if (note) $("impSum").append(el("span",{style:"flex-basis:100%;font-size:.8rem"}, note));
-  $("impSave").textContent = on.length ? `Guardar ${on.length}` : "Guardar";
+  $("impSave").textContent = on.length ? `Guardar ${on.length}` : impRows.some(r=>r.fixNote) ? "Corregir nombres" : "Guardar";
   $("impSave").disabled = !on.length;
 }
 $("impSave").onclick = async ()=>{
-  const on = impRows.filter(r=>r.on); if (!on.length || impBusy) return;
+  const on = impRows.filter(r=>r.on), fixes = impRows.filter(r=>r.fixNote);
+  if ((!on.length && !fixes.length) || impBusy) return;
   impBusy = true; $("impSave").disabled = true;
+  // nombres mal leídos antes (asunto del correo o detalle recortado): se reemplazan por el detalle de la cartola
+  const fm = {}; fixes.forEach(r=>{ (fm[r.fixNote.month] = fm[r.fixNote.month]||[]).push(r.fixNote); });
+  for (const k of Object.keys(fm)){
+    const list = await loadMonth(k);
+    fm[k].forEach(f=>{ const x = list.find(y=>y.id===f.id); if (x){ const auto = x.cat===keywordCat(x.note||"") || x.cat===fallbackCat(); x.note = f.note.slice(0,60); if (auto) x.cat = f.cat; } });
+    saveMonth(k, list); if (k===viewMonth) items = list;
+  }
   let learned = false;
   impRows.forEach(r=>{ if (r.cat!==r.suggested){ const k = normKey(r.desc); if (k){ config.rules[k] = r.cat; learned = true; } } });
   if (learned) saveConfig();
@@ -1198,7 +1234,7 @@ $("impSave").onclick = async ()=>{
   const latest = Object.keys(by).sort().pop();
   impBusy = false; $("impScrim").hidden = true;
   if (latest && latest!==viewMonth && !by[viewMonth]){ viewMonth = latest; watchMonth(); } else render();
-  setSync(`Guardé ${on.length} gastos de tu cartola.`); setTimeout(()=>setSync(""),5000);
+  setSync([on.length ? `Guardé ${on.length} gastos de tu cartola` : "", fixes.length ? `corregí el nombre de ${fixes.length}` : ""].filter(Boolean).join(" y ") + "."); setTimeout(()=>setSync(""),5000);
 };
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("impScrim").hidden) closeImport(); });
 
@@ -1564,7 +1600,7 @@ async function syncGmail(manual){
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
     const seen = new Set(LS.get("gmailSeen")||[]);
     const all = (data.items||[]).filter(x=>x && x.id);
-    all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; });
+    all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; else if (/entre mis cuentas|traspaso/i.test(x.subject||"")) x.kind = "traspaso"; });
     // traspasos entre cuentas propias y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
     let removed = 0, daps = 0;
     for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo")){
@@ -1649,6 +1685,16 @@ pruneDaps(); saveWealth();
     setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Revísalo en Presupuesto y Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
   }catch(e){ setTimeout(()=>setSync("No pude leer ese enlace de importación."), 300); }
   history.replaceState(null, "", location.pathname + location.search);
+})();
+(()=>{ // limpieza única de movimientos que no son gasto, traídos con versiones anteriores
+  if (LS.get("cleanV")===1) return;
+  const bad = x => (x.src==="cartola" && (/^(PAGO )?AUTOMATICO( VISA)?$/i.test(x.note||"") || SKIP_RE.test(x.note||""))) || (x.src==="gmail" && /entre mis cuentas|rechazad/i.test(x.note||""));
+  for (let i=0; i<localStorage.length; i++){
+    const k = localStorage.key(i); if (!/^gastos:m-\d{4}-\d{2}$/.test(k||"")) continue;
+    const mk = k.slice(9), list = loadMonthLocal(mk), keep = list.filter(x=>!bad(x));
+    if (keep.length!==list.length) saveMonth(mk, keep);
+  }
+  LS.set("cleanV", 1);
 })();
 syncDebtCat(); applyDebts();
 applyFixed();
