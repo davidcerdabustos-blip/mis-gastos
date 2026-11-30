@@ -936,7 +936,7 @@ function toISO(str){
   if (!m[3] && iso>todayISO()) iso = `${y-1}-${pad(mo)}-${pad(d)}`;
   return iso;
 }
-const SKIP_RE = /ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO TARJETA|PAGO TC\b|PAGO DE TARJETA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
+const SKIP_RE = /PAGO AUTOMATICO (?:VISA|MASTER|TARJ)|TEF A CUENTA\b|CANCELACION DEP|ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO TARJETA|PAGO TC\b|PAGO DE TARJETA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
 function heuristicParse(text, pay){
   const lines = text.split(/\r?\n/).filter(l=>l.trim());
   const split = l => l.includes(";") ? l.split(";") : l.includes("\t") ? l.split("\t") : l.split(/\s{2,}/);
@@ -1083,9 +1083,21 @@ async function runImport(getText){
     const months = [...new Set(rows.map(r=>mkey(r.date)))];
     const existing = {};
     for (const k of months) existing[k] = await loadMonth(k);
+    // traspasos a tus propias cuentas: el banco los marca «TEF A CUENTA <tu nombre>»; con ese nombre se reconocen los demás
+    const own = [(String(text||"").toUpperCase().match(/TEF A CUENTA\s+([A-ZÑ]+\s+[A-ZÑ]+)/)||[])[1]].filter(Boolean);
+    if (own.length) config.ownName = own[0]; const ownName = own[0] || config.ownName;
+    rows = rows.filter(r=>!SKIP_RE.test(r.desc||"") && !(ownName && /\bTEF\b/i.test(r.desc||"") && String(r.desc).toUpperCase().includes(" A "+ownName)));
+    const used = new Set(), words = t => (String(t||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[A-Z]{3,}/g)||[]).filter(w=>!/^(PAGO|CUOTA|COMPRA|SEGURO|LUZ|AGUA|CREDITO|BANCOESTADO)$/.test(w));
     rows.forEach(r=>{
       r.suggested = r.cat;
-      r.dup = existing[mkey(r.date)].some(x=>x.date===r.date && x.amount===r.amount);
+      if (/PAGO DE CREDITO|CUOTA \d+ DE \d+/i.test(r.desc) && catIds().includes("deudas")) r.cat = r.suggested = "deudas";
+      const list = existing[mkey(r.date)], rw = new Set(words(r.desc));
+      // mismo monto hasta 3 días de diferencia (el aviso por correo y la cartola a veces difieren en la fecha)
+      let m = list.find(x=>!used.has(x.id) && x.amount===r.amount && Math.abs(dayDiff(x.date, r.date))<=3);
+      // gastos fijos y cuotas que la app anota sola: mismo nombre en el mes (el monto puede variar)
+      if (!m) m = list.find(x=>!used.has(x.id) && (x.src==="fijo" || x.src==="deuda") && (x.src==="deuda" ? /PAGO DE CREDITO|CUOTA \d+ DE/i.test(r.desc) : words(x.note).some(w=>rw.has(w))));
+      if (m) used.add(m.id);
+      r.dup = !!m;
       r.on = !r.dup;
     });
     rows.sort((a,b)=>b.date.localeCompare(a.date));
