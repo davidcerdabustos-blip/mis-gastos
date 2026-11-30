@@ -617,6 +617,24 @@ function addCardPayment(amount, date, src, extra){
   if (k===viewMonth) items = loadMonthLocal(k);
   return true;
 }
+// La tarjeta se paga sola (PAC): se marca pagada si aparece el pago en la cartola o el correo, o al llegar el día de vencimiento.
+function autoCardPaid(){
+  try{
+    const st = LS.get("cardStmt"); if (!st || !st.date || st.paid || !st.total) return;
+    const cid = cardCat(), today = todayISO();
+    let hit = null;
+    for (let k = mkey(addDays(st.date,1)), i=0; i<3 && k<=mkey(today); i++){
+      hit = hit || loadMonthLocal(k).find(x=>x.date>st.date && (x.cat===cid || CARDPAY_RE.test(x.note||"")) && Math.abs(x.amount-st.total) <= Math.max(1000, st.total*0.03));
+      const [y,m] = k.split("-").map(Number); k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
+    }
+    if (hit){ st.paid = true; st.payDate = hit.date; LS.set("cardStmt", st); return true; }
+    if (config.cardPac!==false && st.due && today>=st.due){
+      st.paid = true; st.payDate = st.due;
+      if (cashMode()) addCardPayment(st.total, st.due, "pagotc", {stmt:st.date, note:"Pago automático tarjeta de crédito"});
+      LS.set("cardStmt", st); return true;
+    }
+  }catch(e){}
+}
 function markCardPaid(){
   const st = LS.get("cardStmt");
   if (st && st.date){
@@ -1495,7 +1513,7 @@ $("impSave").onclick = async ()=>{
   const latest = Object.keys(by).sort().pop();
   impBusy = false; $("impScrim").hidden = true;
   if (latest && latest!==viewMonth && !by[viewMonth]){ viewMonth = latest; watchMonth(); } else render();
-  setSync([on.length ? `Guardé ${on.length} gastos de tu cartola` : "", fixes.length ? `corregí el nombre de ${fixes.length}` : ""].filter(Boolean).join(" y ") + "."); setTimeout(()=>setSync(""),5000);
+  setSync([on.length ? `Guardé ${on.length} gastos de tu cartola` : "", fixes.length ? `corregí el nombre de ${fixes.length}` : ""].filter(Boolean).join(" y ") + "."); if (autoCardPaid()){ render(); renderWealth(); } setTimeout(()=>setSync(""),5000);
 };
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("impScrim").hidden) closeImport(); });
 
@@ -1912,7 +1930,7 @@ async function syncGmail(manual){
       if (k===viewMonth) items = list;
     }
     LS.set("gmailSeen", [...seen].slice(-3000));
-    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); LS.set("gmailV", 5);
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); autoCardPaid(); LS.set("gmailV", 5);
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
@@ -1936,7 +1954,10 @@ function importFrom(str){
     const d = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g,"+").replace(/_/g,"/")))));
     const done = [];
     (d.debts||[]).forEach(x=>{
-      if (!x || !x.name || wealth.debts.some(y=>(y.name||"").toLowerCase()===x.name.toLowerCase())) return;
+      if (!x || !x.name) return;
+      const ex = wealth.debts.find(y=>(y.name||"").toLowerCase()===x.name.toLowerCase());
+      if (ex && x.update){ const {update, id, ...rest} = x; Object.assign(ex, rest); done.push(x.name+" (actualizado)"); return; }
+      if (ex) return;
       wealth.debts.push(fixDebtType(Object.assign({id:uid()}, x))); done.push(x.name);
     });
     (d.fixed||[]).forEach(x=>{
@@ -1968,6 +1989,7 @@ function importFrom(str){
 })();
 syncDebtCat(); applyDebts();
 try{ const st0 = LS.get("cardStmt"); if (st0 && st0.total && !st0.paid) setCardBudget(st0.total); }catch(e){}
+autoCardPaid();
 applyFixed();
 items = loadMonthLocal(viewMonth);
 render();
