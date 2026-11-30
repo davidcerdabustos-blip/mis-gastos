@@ -489,13 +489,14 @@ function renderCalc(){
   $("cSueldoIn").checked = !!st.sueldoIn; $("cSueldoIn").disabled = !inc;
   const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = 0, card = cardInfo().dueNow;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
-  const need = budget + cuotas + card + (st.colchon||0);
+  const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
   $("cTotals").replaceChildren(...[
     el("div",{}, el("span",{},"Plata disponible"), el("b",{},fmt(disp))),
     el("div",{}, el("span",{}, debtCuotas() ? "− Presupuesto del mes (con cuotas)" : "− Presupuesto del mes"), el("b",{},fmt(budget))),
     cuotas ? el("div",{}, el("span",{},"− Cuotas de deudas"), el("b",{},fmt(cuotas))) : null,
     card ? el("div",{}, el("span",{},"− Tarjeta de crédito por pagar"), el("b",{},fmt(card))) : null,
+    ...annualDue().map(d=>el("div",{}, el("span",{},`− ${d.name} (vence ${fmtDate(d.dueDate)})`), el("b",{},fmt(d.cuota)))),
     st.colchon ? el("div",{}, el("span",{},"− Colchón"), el("b",{},fmt(st.colchon))) : null,
     el("div",{style:"border-top:1px solid var(--line);padding-top:8px;margin-top:2px;font-size:1.05rem"}, el("span",{}, el("b",{}, send>=0 ? "Manda al depósito" : "Te falta")), el("b",{style:`color:${send>=0?"var(--accent)":"var(--bad)"}`}, fmt(Math.abs(send))))
   ].filter(Boolean));
@@ -531,7 +532,24 @@ function markCardPaid(){
   else { LS.set("cardPaidPrev", prev||""); LS.set("cardPaid", tmr); }
   render(); renderWealth();
 }
-const debtCuotas = () => wealth.debts.filter(d=>(d.left||0)>0).reduce((s,d)=>s+(d.cuota||0),0);
+// cuotas mensuales; una deuda con cuota anual (Fondo Solidario) aparta 1/12 cada mes
+const debtCuotas = () => Math.round(wealth.debts.reduce((s,d)=> s + (d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+const annualDue = () => wealth.debts.filter(d=>d.annual && d.dueDate && (d.balance||0)>0 && dayDiff(todayISO(), d.dueDate)<=45);
+function payAnnual(d){
+  const cur = mkey(todayISO());
+  if (d.paidTag && d.paidMonth===cur){ // deshacer
+    const tag = d.paidTag;
+    d.balance = (d.balance||0)+(d.paidAmt||0); d.dueDate = d.prevDue; d.paidTag = null;
+    for (const k of [cur, d.paidMonth]) if (k) saveMonth(k, loadMonthLocal(k).filter(x=>x.debtId!==tag));
+  } else {
+    const yr = d.dueDate.slice(0,4), tag = d.id+"@"+yr;
+    d.paidAmt = Math.min(d.balance||0, d.cuota||0); d.balance = Math.max(0,(d.balance||0)-d.paidAmt);
+    d.prevDue = d.dueDate; d.dueDate = `${Number(yr)+1}${d.dueDate.slice(4)}`; d.paidTag = tag; d.paidMonth = cur;
+    saveMonth(cur, [...loadMonthLocal(cur), {id:uid(), amount:d.paidAmt, cat:"deudas", pay:"debito", note:"Cuota anual "+(d.name||"deuda"), date:todayISO(), ts:Date.now(), src:"deuda", debtId:tag}]);
+  }
+  if (cur===viewMonth) items = loadMonthLocal(cur);
+  saveWealth(); renderWealth(); renderTotals(); render();
+}
 let items = [];             // gastos del mes visible
 let monthCache = {};        // key -> items
 let mode = "local";         // "local" | "db"
@@ -1171,7 +1189,7 @@ function applyDebts(){
   const today = todayISO(), cur = mkey(today), day = new Date().getDate(); let any = false;
   wealth.debts.forEach(d=>{
     if (!d.autoFrom){ const t = new Date(); t.setMonth(t.getMonth()+1); d.autoFrom = mkey(`${t.getFullYear()}-${pad(t.getMonth()+1)}-01`); any = true; }
-    if (d.payDay && d.cuota && (d.left||0)>0 && d.lastPaid!==cur && cur>=d.autoFrom && day>=d.payDay){ payDebt(d, true); any = true; }
+    if (!d.annual && d.payDay && d.cuota && (d.left||0)>0 && d.lastPaid!==cur && cur>=d.autoFrom && day>=d.payDay){ payDebt(d, true); any = true; }
   });
   if (any) saveWealth();
   return any;
@@ -1223,7 +1241,7 @@ function renderWealth(){
   $("nwBig").textContent = (inv-debt<0?"−":"") + fmt(Math.abs(inv-debt));
   $("nwBig").style.color = inv-debt<0 ? "var(--bad)" : "var(--fg)";
   $("nwInv").textContent = fmt(inv); $("nwDebt").textContent = fmt(debt);
-  const month = debtCuotas() + (card.dueNow||0);
+  const month = wealth.debts.reduce((s,d)=>s+(!d.annual && (d.left||0)>0 ? (d.cuota||0) : 0),0) + (card.dueNow||0) + annualDue().filter(d=>dayDiff(todayISO(), d.dueDate)<=31).reduce((s,d)=>s+(d.cuota||0),0);
   $("nwMonth").textContent = month ? `Este mes pagas ${fmt(month)}` : "";
   const cuotas = debtCuotas(), gan = wealth.inv.filter(d=>d.type==="dap").reduce((s,d)=>s+dapCalc(d).interes,0);
   $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
@@ -1263,6 +1281,20 @@ function renderWealth(){
     stmtOpen ? stmtForm(card.st) : null));
   if (!wealth.debts.length && !card.owed && !card.st) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
   wealth.debts.forEach(d=>{
+    if (d.annual){
+      const left = d.dueDate ? dayDiff(todayISO(), d.dueDate) : null, justPaid = d.paidTag && d.paidMonth===mkey(todayISO());
+      dl.append(el("div",{class:"wcard"},
+        el("div",{class:"row"}, el("div",{class:"nm"}, el("b",{}, d.name||DEBT_TYPES[d.type]), el("small",{}, "Cuota una vez al año")),
+          el("div",{class:"amt num"}, fmt(d.balance), el("small",{}, `cuota anual ${fmt(d.cuota)}`))),
+        el("div",{class:"meta num"},
+          d.dueDate ? el("span",{}, `Vence ${fmtDate(d.dueDate)}`) : null,
+          el("span",{}, `Apartas ${fmt(Math.round((d.cuota||0)/12))} al mes en el presupuesto`),
+          justPaid ? el("span",{class:"pill ok"},"Pagada ✓") : left!==null && left<0 ? el("span",{class:"pill bad"},"Vencida") : left!==null && left<=30 ? el("span",{class:"pill warn"}, left===0?"Vence hoy":`En ${left} días`) : null),
+        el("div",{class:"acts"},
+          el("button",{type:"button",class:justPaid?"":"pri",onclick:()=>payAnnual(d)}, justPaid ? "Deshacer pago" : "Pagué la cuota anual"),
+          el("button",{type:"button",onclick:()=>openWealth("debt",d)},"Editar"))));
+      return;
+    }
     const total = d.total || d.left || 0, paid = Math.max(0, total-(d.left||0));
     const r = total ? paid/total : 0;
     const cur = mkey(todayISO()), paidNow = d.lastPaid===cur;
