@@ -125,6 +125,11 @@ h2 small{font-family:var(--body);font-weight:500;font-size:.8rem;color:var(--mut
 .x{border:0;background:transparent;color:var(--muted);width:30px;height:30px;border-radius:8px;flex:none}
 .x:hover{background:var(--bad-soft);color:var(--bad)}
 .addcat{display:flex;gap:8px;margin-top:10px}
+.fixform{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.fixform>input,.fixform select{flex:1 1 140px;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit}
+.fixform .money{width:140px}
+.fxday{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:.9rem}
+.fxday input{width:52px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 8px;font:inherit;text-align:center}
 .addcat input{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit}
 .btn{border:0;border-radius:12px;padding:11px 16px;font-weight:700;background:var(--accent);color:var(--accent-ink)}
 .btn.ghost{background:var(--sunk);color:var(--fg)}
@@ -287,6 +292,18 @@ html.priv :is(.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill
     </form>
     <div class="totals num" id="totals"></div>
     <p class="hint">El presupuesto se aplica a todos los meses. Los cambios se guardan solos.</p>
+
+    <h2>Gastos fijos mensuales <small>pagos automáticos</small></h2>
+    <div class="panel" id="fixedRows"></div>
+    <form class="fixform" id="fixForm">
+      <input id="fxName" placeholder="Nombre, ej: Seguro" maxlength="40" aria-label="Nombre del gasto fijo" required>
+      <div class="money"><span>$</span><input id="fxAmt" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Monto"></div>
+      <label class="fxday">Día <input id="fxDay" inputmode="numeric" maxlength="2" placeholder="5" aria-label="Día del mes"></label>
+      <select id="fxCat" aria-label="Categoría"></select>
+      <select id="fxPay" aria-label="Medio de pago"><option value="debito">Débito</option><option value="credito">Crédito</option></select>
+      <button class="btn ghost" type="submit">Agregar</button>
+    </form>
+    <p class="hint" id="fxHint">Para cargos automáticos que no avisan por correo, como un seguro. Se agregan solos a tus gastos cada mes, desde el día que indiques.</p>
 
     <h2>Clasificación con IA <small>opcional</small></h2>
     <div class="panel settings" style="padding:14px">
@@ -513,7 +530,7 @@ const LS = {
   get(k){ try{ const v=localStorage.getItem("gastos:"+k); return v?JSON.parse(v):null; }catch(e){ return null; } },
   set(k,v){ try{ localStorage.setItem("gastos:"+k,JSON.stringify(v)); }catch(e){} }
 };
-const lc = LS.get("config"); if (lc && Array.isArray(lc.cats)) config = {income:lc.income||0, cats:lc.cats, rules:lc.rules||{}};
+const lc = LS.get("config"); if (lc && Array.isArray(lc.cats)) config = {income:lc.income||0, cats:lc.cats, rules:lc.rules||{}, fixed:lc.fixed||[]};
 
 // cola de escrituras: una a la vez por documento
 const queues = {};
@@ -691,6 +708,7 @@ function renderTotals(){
   ].filter(Boolean));
 }
 function renderBudget(){
+  try{ renderFixed(); }catch(e){}
   if (document.activeElement && $("viewPres").contains(document.activeElement) && document.activeElement.tagName==="INPUT") { renderTotals(); return; }
   $("income").value = dotted(config.income||0);
   const rows = $("budgetRows"); rows.replaceChildren();
@@ -765,6 +783,34 @@ $("scrim").addEventListener("click",e=>{ if (e.target===$("scrim")) closeSheet()
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("scrim").hidden) closeSheet(); });
 $("fAmount").addEventListener("input",e=>{ e.target.value = dotted(digits(e.target.value)); });
 
+// ---------- gastos fijos mensuales ----------
+function applyFixed(){
+  const fx = config.fixed||[]; if (!fx.length) return false;
+  const today = todayISO(), cur = mkey(today), gone = new Set(LS.get("fixedDeleted")||[]);
+  let touched = false;
+  fx.forEach(f=>{
+    let k = f.from || cur;
+    for (let i=0; i<24 && k<=cur; i++){
+      const [y,m] = k.split("-").map(Number), last = new Date(y,m,0).getDate();
+      const date = `${k}-${pad(Math.min(f.day||1,last))}`, tag = f.id+"@"+k;
+      if (date<=today && !gone.has(tag)){
+        const list = loadMonthLocal(k);
+        if (!list.some(x=>x.fixId===tag)){ list.push({id:uid(), amount:f.amount, cat:f.cat, pay:f.pay||"debito", note:f.name, date, ts:Date.now()+i, src:"fijo", fixId:tag}); saveMonth(k, list); if (k===viewMonth) items = list; touched = true; }
+      }
+      k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
+    }
+  });
+  return touched;
+}
+function renderFixed(){
+  const box = $("fixedRows"), fx = config.fixed||[];
+  if (document.activeElement!==$("fxCat")) { $("fxCat").replaceChildren(...config.cats.map(c=>el("option",{value:c.id}, c.name))); const d = config.cats.find(c=>/seguro/i.test(c.name)) || config.cats.find(c=>c.id==="cuentas"); if (d) $("fxCat").value = d.id; }
+  box.hidden = !fx.length;
+  box.replaceChildren(...fx.map(f=>el("div",{class:"brow"},
+    el("div",{class:"nm"}, el("span",{}, el("b",{}, f.name), el("small",{style:"display:block;color:var(--muted)"}, `Día ${f.day} · ${catById(f.cat).name} · ${f.pay==="credito"?"Crédito":"Débito"}`))),
+    el("b",{class:"amt num"}, fmt(f.amount)),
+    el("button",{type:"button",class:"x","aria-label":"Quitar "+f.name,onclick:()=>{ config.fixed = fx.filter(z=>z!==f); saveConfig(); renderFixed(); }},"✕"))));
+}
 function removeFrom(key, id){ const l = loadMonthLocal(key).filter(x=>x.id!==id); saveMonth(key,l); return l; }
 $("sheet").addEventListener("submit",async e=>{
   e.preventDefault();
@@ -785,6 +831,7 @@ $("sheet").addEventListener("submit",async e=>{
 $("fDel").onclick = ()=>{
   const b = $("fDel");
   if (!b.dataset.armed){ b.dataset.armed="1"; b.textContent="¿Seguro?"; return; }
+  if (editing.fixId) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), editing.fixId].slice(-500));
   if (editing.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), editing.gid].slice(-500));
   const key = mkey(editing.date); const l = removeFrom(key, editing.id);
   if (key===viewMonth) items = l; closeSheet(); render();
@@ -1228,6 +1275,17 @@ $("wDel").onclick = ()=>{
   saveWealth(); closeWealth(); renderWealth(); render();
 };
 $("cardPaidBtn").onclick = markCardPaid;
+$("fxAmt").addEventListener("input", e=>{ e.target.value = dotted(digits(e.target.value)); });
+$("fixForm").addEventListener("submit", e=>{
+  e.preventDefault();
+  const name = $("fxName").value.trim(), amount = digits($("fxAmt").value), day = parseInt($("fxDay").value,10);
+  if (!name || !amount || !(day>=1 && day<=31)){ $("fxHint").textContent = "Escribe nombre, monto y el día del mes en que se cobra (1 a 31)."; return; }
+  const today = todayISO(), cur = mkey(today);
+  config.fixed = [...(config.fixed||[]), {id:uid(), name, amount, day, cat:$("fxCat").value, pay:$("fxPay").value, from:cur}];
+  saveConfig(); $("fxName").value = ""; $("fxAmt").value = ""; $("fxDay").value = "";
+  $("fxHint").textContent = `Agregado. Se suma solo cada mes el día ${day}` + (day<=new Date().getDate() ? ", y ya lo sumé a este mes." : ".");
+  applyFixed(); renderFixed(); render();
+});
 (()=>{
   const save = patch => { LS.set("calc", Object.assign(LS.get("calc")||{}, patch)); renderCalc(); };
   for (const id of ["cSaldo","cColchon"]) $(id).addEventListener("input", e=>{ const v = digits(e.target.value); e.target.value = dotted(v); save(id==="cSaldo"?{saldo:v}:{colchon:v}); });
@@ -1305,7 +1363,7 @@ $("bkFile").addEventListener("change", async e=>{
   try{
     const d = JSON.parse(await f.text());
     if (d.app!=="mis-gastos" || !d.config || !d.months) throw 0;
-    config = {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}}; saveConfig();
+    config = {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}, fixed:d.config.fixed||[]}; saveConfig();
     if (d.wealth && Array.isArray(d.wealth.inv) && Array.isArray(d.wealth.debts)){ wealth = d.wealth; saveWealth(); }
     let n = 0;
     for (const k of Object.keys(d.months)){
@@ -1430,12 +1488,13 @@ async function syncGmail(manual){
   } finally { gmBusy = false; }
 }
 renderGmail();
-document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible") syncGmail(false); });
+document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible"){ if (applyFixed()) render(); syncGmail(false); } });
 setTimeout(()=>syncGmail(false), 800);
 
 // ---------- inicio ----------
 if (LS.get("dapV")!==2){ wealth.inv = wealth.inv.filter(d=>!d.gid && !d.rolled); LS.set("dapV", 2); LS.set("gmailLast", 0); }
 pruneDaps(); saveWealth();
+applyFixed();
 items = loadMonthLocal(viewMonth);
 render();
 try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){}
