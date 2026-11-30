@@ -276,7 +276,7 @@ html.priv :is(#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNot
     <h2>Por medio de pago <small>este mes</small></h2>
     <div class="pays num" id="pays"></div>
 
-    <h2>Movimientos <span class="h2r"><small id="countLbl"></small><button class="linkbtn" id="addManual" type="button">+ A mano</button></span></h2>
+    <h2>Movimientos <span class="h2r"><small id="countLbl"></small><button class="linkbtn" id="dlMonth" type="button">⬇ Descargar</button><button class="linkbtn" id="addManual" type="button">+ A mano</button></span></h2>
     <div id="moves"></div>
   </main>
 
@@ -906,6 +906,34 @@ function loadScript(src){
   return libs[src] || (libs[src] = new Promise((ok,ko)=>{ const t=document.createElement("script"); t.src=src; t.onload=ok; t.onerror=()=>{ delete libs[src]; ko(new Error("lib")); }; document.head.append(t); }));
 }
 const XLSX_URL = "vendor/xlsx.full.min.js";
+const SRC_NAME = {gmail:"Aviso por correo", cartola:"Cartola", fijo:"Gasto fijo", deuda:"Cuota de deuda"};
+async function downloadMonth(){
+  const [y,m] = viewMonth.split("-").map(Number), name = `gastos-${viewMonth}`;
+  const list = [...items].sort((a,b)=>a.date.localeCompare(b.date) || a.ts-b.ts);
+  const rows = list.map(x=>({"Fecha": new Date(x.date+"T12:00:00"), "Detalle": x.note||"", "Categoría": catById(x.cat).name, "Medio de pago": payName(x.pay||"debito"), "Origen": SRC_NAME[x.src]||"A mano", "Monto": x.amount}));
+  const byCat = {}; list.forEach(x=>{ byCat[x.cat] = (byCat[x.cat]||0)+x.amount; });
+  const cats = [...config.cats, ...Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById)];
+  const res = cats.filter(c=>byCat[c.id] || c.budget).map(c=>({"Categoría": c.name, "Gastado": byCat[c.id]||0, "Presupuesto": c.budget||0, "Diferencia": (c.budget||0)-(byCat[c.id]||0)}));
+  const total = list.reduce((s,x)=>s+x.amount,0);
+  res.push({"Categoría":"TOTAL", "Gastado": total, "Presupuesto": config.cats.reduce((s,c)=>s+(c.budget||0),0), "Diferencia": config.cats.reduce((s,c)=>s+(c.budget||0),0)-total});
+  PAYS.forEach(p=>{ const t = list.filter(x=>(x.pay||"debito")===p.id).reduce((s,x)=>s+x.amount,0); if (t) res.push({"Categoría": "Con "+p.short.toLowerCase(), "Gastado": t}); });
+  try{
+    await loadScript(XLSX_URL);
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(rows, {cellDates:true, dateNF:"dd/mm/yyyy"});
+    ws["!cols"] = [{wch:11},{wch:38},{wch:20},{wch:12},{wch:16},{wch:12}];
+    for (let r=1; r<=rows.length; r++){ const a = ws[XLSX.utils.encode_cell({r, c:0})]; if (a) a.z = "dd/mm/yyyy"; const b = ws[XLSX.utils.encode_cell({r, c:5})]; if (b) b.z = "#,##0"; }
+    XLSX.utils.book_append_sheet(wb, ws, "Gastos");
+    const wr = XLSX.utils.json_to_sheet(res); wr["!cols"] = [{wch:24},{wch:12},{wch:12},{wch:12}];
+    for (let r=1; r<=res.length; r++) for (let c=1; c<=3; c++){ const z = wr[XLSX.utils.encode_cell({r, c})]; if (z) z.z = "#,##0"; }
+    XLSX.utils.book_append_sheet(wb, wr, "Resumen");
+    XLSX.writeFile(wb, name + ".xlsx");
+  }catch(e){
+    const esc = v => `"${String(v).replace(/"/g,'""')}"`;
+    const csv = "\uFEFFFecha;Detalle;Categoría;Medio de pago;Origen;Monto\n" + list.map(x=>[x.date.split("-").reverse().join("/"), esc(x.note||""), esc(catById(x.cat).name), payName(x.pay||"debito"), SRC_NAME[x.src]||"A mano", x.amount].join(";")).join("\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"})); a.download = name + ".csv"; document.body.append(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+}
 const PDF_URL = "vendor/pdf.min.js";
 const PDFW_URL = "vendor/pdf.worker.min.js";
 
@@ -1380,6 +1408,7 @@ $("wDel").onclick = ()=>{
   saveWealth(); closeWealth(); renderWealth(); render();
 };
 $("cardPaidBtn").onclick = markCardPaid;
+$("dlMonth").onclick = downloadMonth;
 $("fxAmt").addEventListener("input", e=>{ e.target.value = dotted(digits(e.target.value)); });
 $("fixForm").addEventListener("submit", e=>{
   e.preventDefault();
