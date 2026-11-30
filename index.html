@@ -399,6 +399,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     <h2>Respaldo <small id="rulesCount"></small></h2>
     <div class="panel settings" style="padding:14px">
       <p class="hint" style="margin:0">Tus datos viven solo en este celular. Descarga un respaldo de vez en cuando, o para pasarlos a otro teléfono.</p>
+      <div class="addcat" style="margin:0 0 10px"><input id="impLink" placeholder="Pega aquí un enlace de importación" autocomplete="off" aria-label="Enlace de importación"><button class="btn ghost" type="button" id="impLinkBtn">Agregar</button></div>
       <div class="row2"><button class="btn ghost" type="button" id="bkExport">Descargar respaldo</button><label class="btn ghost" for="bkFile" style="cursor:pointer">Cargar respaldo<input class="vh" type="file" id="bkFile" accept=".json,application/json"></label></div>
       <p class="hint" style="margin:0" id="bkState"></p>
     </div>
@@ -1019,6 +1020,7 @@ function renderBudget(){
   });
   renderTotals();
 }
+$("impLinkBtn").onclick = ()=>{ const v = $("impLink").value; if (importFrom(v)) $("impLink").value = ""; else setSync("Eso no parece un enlace de importación: debe contener «#importar=»."); };
 $("income").addEventListener("input",e=>{ config.income = digits(e.target.value); e.target.value = dotted(config.income); renderTotals(); render(); queueConfigSave(); });
 $("addCatForm").addEventListener("submit",e=>{
   e.preventDefault(); const n = $("newCat").value.trim(); if (!n) return;
@@ -1927,8 +1929,8 @@ setTimeout(()=>syncGmail(false), 800);
 if (LS.get("dapV")!==2){ wealth.inv = wealth.inv.filter(d=>!d.gid && !d.rolled); LS.set("dapV", 2); LS.set("gmailLast", 0); }
 pruneDaps(); saveWealth();
 // Importación por enlace (#importar=...): los datos van en el enlace, no en el repositorio, y nunca salen del celular
-(()=>{
-  const m = location.hash.match(/importar=([^&]+)/); if (!m) return;
+function importFrom(str){
+  const t = String(str||"").trim(), m = t.match(/importar=([^&\s]+)/) || (/^[A-Za-z0-9_-]{20,}={0,2}$/.test(t) ? [t, t] : null); if (!m) return false;
   try{
     const d = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g,"+").replace(/_/g,"/")))));
     const done = [];
@@ -1945,7 +1947,12 @@ pruneDaps(); saveWealth();
     if (d.cardStmt && d.cardStmt.date){ const cur = LS.get("cardStmt"); if (!cur || cur.date < d.cardStmt.date){ LS.set("cardStmt", Object.assign({paid:false}, d.cardStmt)); setCardBudget(d.cardStmt.total); done.push("estado de cuenta de la tarjeta"); } }
     saveWealth();
     setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Revísalo en Presupuesto y Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
+    try{ syncDebtCat(); renderWealth(); render(); renderBudget(); }catch(e){}
   }catch(e){ setTimeout(()=>setSync("No pude leer ese enlace de importación."), 300); }
+  return true;
+}
+(()=>{
+  if (!importFrom(location.hash)) return;
   history.replaceState(null, "", location.pathname + location.search);
 })();
 (()=>{ // limpieza única de movimientos que no son gasto, traídos con versiones anteriores
