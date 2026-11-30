@@ -487,7 +487,7 @@ function renderCalc(){
   const inc = config.income||0;
   $("cSueldoTx").textContent = inc ? `Sumar el sueldo: ${fmt(inc)} (si aún no llega)` : "Sumar el sueldo (anótalo en Presupuesto → Ingreso del mes)";
   $("cSueldoIn").checked = !!st.sueldoIn; $("cSueldoIn").disabled = !inc;
-  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = 0, card = cardInfo().owed;
+  const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0), cuotas = 0, card = cardInfo().dueNow;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0);
   const send = disp - need;
@@ -504,16 +504,28 @@ function renderCalc(){
 }
 
 function cardInfo(){
-  const now = todayISO(), d0 = new Date(); d0.setDate(1);
+  const now = todayISO(), st = LS.get("cardStmt");
+  if (st && st.date){
+    let neu = 0, n = 0, k = mkey(addDays(st.date,1));
+    for (let i=0; i<14 && k<=mkey(now); i++){
+      loadMonthLocal(k).forEach(x=>{ if (x.pay==="credito" && x.date>st.date){ neu += x.amount; n++; } });
+      const [y,m] = k.split("-").map(Number); k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
+    }
+    const owed = Math.max(0, (st.used||st.total||0) - (st.paid ? (st.total||0) : 0)) + neu;
+    return {owed, n, from:addDays(st.date,1), dueNow: st.paid ? 0 : (st.total||0), due: st.due, st, neu};
+  }
+  const d0 = new Date(); d0.setDate(1);
   const from = LS.get("cardPaid") || `${d0.getFullYear()}-${pad(d0.getMonth()+1)}-01`;
   let owed = 0, n = 0, k = mkey(from);
   for (let i=0; i<14 && k<=mkey(now); i++){
     loadMonthLocal(k).forEach(x=>{ if (x.pay==="credito" && x.date>=from){ owed += x.amount; n++; } });
     const [y,m] = k.split("-").map(Number); k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
   }
-  return {owed, n, from};
+  return {owed, n, from, dueNow: owed};
 }
 function markCardPaid(){
+  const st = LS.get("cardStmt");
+  if (st && st.date){ st.paid = !st.paid; LS.set("cardStmt", st); render(); renderWealth(); return; }
   const prev = LS.get("cardPaid"), tmr = addDays(todayISO(),1);
   if (prev===tmr){ const back = LS.get("cardPaidPrev"); if (back) LS.set("cardPaid", back); else try{ localStorage.removeItem("gastos:cardPaid"); }catch(e){} }
   else { LS.set("cardPaidPrev", prev||""); LS.set("cardPaid", tmr); }
@@ -616,9 +628,15 @@ function render(){
   renderDapAlert();
   const cr = items.filter(x=>x.pay==="credito").reduce((s,x)=>s+x.amount,0), ci = cardInfo();
   $("cardNote").hidden = !cr && !ci.owed;
+  if (ci.st){
+    const left = ci.due ? dayDiff(todayISO(), ci.due) : null;
+    $("cardNoteTx").textContent = `Débito ${fmt(spent-cr)} · Crédito ${fmt(cr)}. ` + (ci.st.paid ? `Tarjeta pagada ✓ · Deuda total en la tarjeta ${fmt(ci.owed)}.` : `Paga ${fmt(ci.dueNow)} de la tarjeta hasta el ${fmtDate(ci.due)}` + (left!==null && left>=0 && left<=5 ? ` (${left===0?"hoy":left===1?"mañana":"en "+left+" días"})` : "") + ` · Deuda total ${fmt(ci.owed)}. Ese pago no se suma de nuevo como gasto.`);
+    $("cardPaidBtn").textContent = ci.st.paid ? "Deshacer" : "Ya pagué la tarjeta"; $("cardPaidBtn").hidden = false;
+  } else {
   $("cardNoteTx").textContent = `Débito ${fmt(spent-cr)} · Crédito ${fmt(cr)}.` + (ci.owed ? ` Debes ${fmt(ci.owed)} en la tarjeta; lo pagas el próximo mes y ese pago no se suma de nuevo.` : " Tarjeta al día.");
   $("cardPaidBtn").textContent = ci.owed ? "Ya pagué la tarjeta" : "Deshacer";
   $("cardPaidBtn").hidden = !ci.owed && !(LS.get("cardPaid")===addDays(todayISO(),1));
+  }
 
   const bar = $("heroBar"), today = $("heroToday");
   if (budget>0){
@@ -1168,6 +1186,23 @@ function renderDapAlert(){
   const when = left<0 ? `venció hace ${-left} ${-left===1?"día":"días"}` : left===0 ? "vence hoy" : left===1 ? "vence mañana" : `vence en ${left} días`;
   $("dapAlertTx").textContent = `Tu depósito a plazo en ${d.name||"el banco"} ${when}.` + (soon.length>1 ? ` Hay ${soon.length} por vencer.` : "");
 }
+let stmtOpen = false;
+function stmtForm(st){
+  st = st || {};
+  const dIn = (id,v,l) => el("label",{class:"fxday",style:"flex:1 1 150px"}, l, el("input",{id,type:"date",value:v||"",style:"width:auto;flex:1"}));
+  const mIn = (id,v,l) => el("label",{class:"fxday",style:"flex:1 1 150px"}, l, el("div",{class:"money",style:"width:auto;flex:1"}, el("span",{},"$"), (()=>{ const i = el("input",{id,inputmode:"numeric",autocomplete:"off",placeholder:"0"}); i.value = dotted(v||0); i.addEventListener("input",()=>{ i.value = dotted(digits(i.value)); }); return i; })()));
+  return el("form",{class:"fixform",onsubmit:e=>{
+      e.preventDefault();
+      const n = {date:$("stDate").value, due:$("stDue").value, total:digits($("stTotal").value), used:digits($("stUsed").value), paid:false};
+      if (!n.date || !n.total){ $("stErr").textContent = "Pon al menos la fecha del estado de cuenta y el monto total facturado a pagar."; return; }
+      if (n.used && n.used<n.total) n.used = n.total;
+      LS.set("cardStmt", n); stmtOpen = false; renderWealth(); render();
+    }},
+    dIn("stDate", st.date, "Fecha estado de cuenta"), dIn("stDue", st.due, "Pagar hasta"),
+    mIn("stTotal", st.total, "Monto total facturado a pagar"), mIn("stUsed", st.used, "Cupo utilizado (deuda total)"),
+    el("button",{class:"btn",type:"submit"},"Guardar"),
+    el("p",{class:"hint",id:"stErr",style:"flex-basis:100%;margin:0"},"Copia estos 4 datos de la primera página de tu estado de cuenta nacional."));
+}
 function renderWealth(){
   try{ renderCalc(); }catch(e){}
   const inv = wealth.inv.reduce((s,d)=>s+invValue(d),0);
@@ -1205,12 +1240,14 @@ function renderWealth(){
   });
 
   const dl = $("debtList"); dl.replaceChildren();
-  if (card.owed) dl.append(el("div",{class:"wcard"},
-    el("div",{class:"row"}, el("div",{class:"nm"}, el("b",{},"Tarjeta de crédito BancoEstado"), el("small",{},"Por pagar · se calcula sola")),
-      el("div",{class:"amt num"}, fmt(card.owed), el("small",{}, `${card.n} ${card.n===1?"compra":"compras"} desde el ${fmtDate(card.from)}`))),
-    el("div",{class:"meta"}, el("span",{},"Se paga el próximo mes desde tu cuenta. El pago no cuenta como gasto nuevo.")),
-    el("div",{class:"acts"}, el("button",{type:"button",class:"pri",onclick:markCardPaid},"Ya pagué la tarjeta"))));
-  if (!wealth.debts.length && !card.owed) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
+  if (card.owed || card.st) dl.append(el("div",{class:"wcard"},
+    el("div",{class:"row"}, el("div",{class:"nm"}, el("b",{},"Tarjeta de crédito BancoEstado"), el("small",{}, card.st ? `Estado de cuenta del ${fmtDate(card.st.date)}` : "Por pagar · se calcula sola")),
+      el("div",{class:"amt num"}, fmt(card.owed), el("small",{}, card.st ? "deuda total" : `${card.n} ${card.n===1?"compra":"compras"} desde el ${fmtDate(card.from)}`))),
+    card.st ? el("div",{class:"meta num"}, card.st.paid ? el("span",{class:"pill ok"},"Facturado pagado ✓") : el("span",{class:"pill warn"}, `Pagar ${fmt(card.dueNow)} hasta ${fmtDate(card.due)}`), el("span",{},"Incluye cuotas futuras")) : null,
+    el("div",{class:"meta num"}, el("span",{}, card.st ? (card.neu ? `+${fmt(card.neu)} en compras nuevas desde el estado de cuenta` : "Sin compras nuevas desde el estado de cuenta") : "Sube tu estado de cuenta para ver la deuda real con las cuotas.")),
+    el("div",{class:"acts"}, el("button",{type:"button",class:(card.st&&card.st.paid)?"":"pri",onclick:markCardPaid}, (card.st&&card.st.paid) ? "Deshacer pago" : "Ya pagué la tarjeta"), el("button",{type:"button",onclick:()=>{ stmtOpen = !stmtOpen; renderWealth(); }}, "Estado de cuenta")),
+    stmtOpen ? stmtForm(card.st) : null));
+  if (!wealth.debts.length && !card.owed && !card.st) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
   wealth.debts.forEach(d=>{
     const total = d.total || d.left || 0, paid = Math.max(0, total-(d.left||0));
     const r = total ? paid/total : 0;
