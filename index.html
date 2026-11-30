@@ -359,7 +359,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <button class="btn ghost" type="submit">Agregar</button>
     </form>
     <div class="totals num" id="totals"></div>
-    <p class="hint">El presupuesto se aplica a todos los meses. Los cambios se guardan solos.</p>
+    <p class="hint">Los cambios se guardan solos.</p>
 
     <h2>Gastos fijos mensuales <small>pagos automáticos</small></h2>
     <div class="panel" id="fixedRows"></div>
@@ -657,7 +657,7 @@ const LS = {
   get(k){ try{ const v=localStorage.getItem("gastos:"+k); return v?JSON.parse(v):null; }catch(e){ return null; } },
   set(k,v){ try{ localStorage.setItem("gastos:"+k,JSON.stringify(v)); }catch(e){} }
 };
-const lc = LS.get("config"); if (lc && Array.isArray(lc.cats)) config = {income:lc.income||0, cats:lc.cats, rules:lc.rules||{}, fixed:lc.fixed||[]};
+const lc = LS.get("config"); if (lc && Array.isArray(lc.cats)) config = Object.assign({}, lc, {income:lc.income||0, rules:lc.rules||{}, fixed:lc.fixed||[]});
 
 // cola de escrituras: una a la vez por documento
 const queues = {};
@@ -1790,7 +1790,7 @@ $("bkFile").addEventListener("change", async e=>{
   try{
     const d = JSON.parse(await f.text());
     if (d.app!=="mis-gastos" || !d.config || !d.months) throw 0;
-    config = {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}, fixed:d.config.fixed||[]}; saveConfig();
+    config = Object.assign({}, d.config, {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}, fixed:d.config.fixed||[]}); saveConfig();
     if (d.wealth && Array.isArray(d.wealth.inv) && Array.isArray(d.wealth.debts)){ wealth = d.wealth; saveWealth(); }
     let n = 0;
     for (const k of Object.keys(d.months)){
