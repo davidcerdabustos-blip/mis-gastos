@@ -38,6 +38,11 @@ function leer_(since) {
       if (it) { ids[it.id] = 1; out.push(it); }
     });
   });
+  var props = PropertiesService.getScriptProperties(), cards = {};
+  try { cards = JSON.parse(props.getProperty('CARDS') || '{}'); } catch (e) {}
+  out.forEach(function (x) { if (x.card && x.pay) cards[x.card] = x.pay; });
+  out.forEach(function (x) { if (x.card && !x.pay && cards[x.card]) x.pay = cards[x.card]; });
+  props.setProperty('CARDS', JSON.stringify(cards));
   GmailApp.search(BUSQUEDA_DAP, 0, 50).forEach(function (t) {
     t.getMessages().forEach(function (m) {
       if (ids[m.getId()]) return;
@@ -67,13 +72,26 @@ function parsear_(m) {
   var currency = /U/i.test(mm[1] || '') ? 'USD' : 'CLP';
   var amount = currency === 'USD' ? Math.round(value * dolar_()) : Math.round(value);
   var merchant = '';
-  var mc = txt.match(/(?:comercio|establecimiento)\s*:?\s*([^.,;|]{3,40})/i);
+  var holder = ((body.match(/Estimado\(?a?\)?\s*:?\s*([A-ZÁÉÍÓÚÑ ]{5,60}?)(?=\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]|\s*[,:]|$)/) || body.match(/^\s*(?:Hola\s+)?([A-ZÁÉÍÓÚÑ]{2,}(?: [A-ZÁÉÍÓÚÑ]{2,}){1,5})\b/) || [])[1] || '').trim();
+  var hacia = body.match(/Hacia\s*:?\s*Nombre\s*:?\s*(.+?)\s+RUT\b/i);
+  if (hacia) {
+    var to = hacia[1].trim();
+    var hw = holder.toUpperCase().split(/\s+/).filter(function (w) { return w.length > 2; });
+    var tw = to.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (hw.length >= 2 && hw.slice(0, 2).every(function (w) { return tw.indexOf(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) >= 0; })) kind = 'traspaso';
+    merchant = 'Transferencia a ' + to.toLowerCase().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); });
+  }
+  var me = !merchant && txt.match(/\ben\s+(.{3,80}?)\s+asociad[oa]/i);
+  if (me) merchant = me[1].replace(/\s+\S*\.(?:com|co|cl|net|io)\S*/ig, '').replace(/\s+(?:CL|CHL|US|USA)$/i, '').trim().slice(0, 40);
+  var mc = !merchant && txt.match(/(?:comercio|establecimiento)\s*:?\s*([^.,;|]{3,40})/i);
   if (mc) merchant = mc[1].replace(/\s+(?:el|con|por|fecha|monto|a las|hora|asociad\w*)\b.*$/i, '').trim();
   if (!merchant) {
     var re = /\ben\s+([A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9*&'.\- ]{2,39})(?=\s+(?:el|con|por|a las|hora|asociad\w*)\b|[.,;|]|$)/g, r;
     while ((r = re.exec(txt))) { if (/[A-ZÁÉÍÓÚÑ]{2}/.test(r[1])) { merchant = r[1].trim(); break; } }
   }
-  var pay = /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
+  var tj = txt.match(/tarjeta de (cr[eé]dito|d[eé]bito)/i);
+  var card = (txt.match(/terminada en\s*\**\s*(\d{4})/i) || [])[1] || '';
+  var pay = tj ? (/cr/i.test(tj[1]) ? 'credito' : 'debito') : hacia || /Desde\s*:?\s*Producto/i.test(body) ? 'debito' : /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
   var d = m.getDate();
   var dm = body.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
   if (dm) {
@@ -91,6 +109,7 @@ function parsear_(m) {
     original: value,
     merchant: merchant,
     pay: pay,
+    card: card,
     subject: subj.slice(0, 120)
   };
 }

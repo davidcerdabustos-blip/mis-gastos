@@ -1309,7 +1309,8 @@ async function syncGmail(manual){
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   try{
-    if (LS.get("gmailV")!==3){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailV", 3); }
+    const rescan = LS.get("gmailV")!==4;
+    if (rescan){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailSeen", []); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let res;
     try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
@@ -1353,9 +1354,16 @@ async function syncGmail(manual){
       const list = await loadMonth(k);
       by[k].forEach((x,i)=>{
         seen.add(x.id);
-        if (list.some(y=>y.date===x.date && y.amount===x.amount)) return;
         const desc = (x.merchant || x.subject || "Compra con tarjeta").replace(/\s+/g," ").trim().slice(0,60);
         const usd = x.currency==="USD" && x.original ? ` (USD ${String(x.original).replace(".",",")})` : "";
+        const old = list.find(y=>y.gid===x.id);
+        if (old){ // corregir lo que se trajo antes con el formato viejo
+          const auto = old.cat===keywordCat(old.note||"");
+          old.note = desc.slice(0,60-usd.length)+usd; if (x.pay) old.pay = x.pay; old.amount = x.amount;
+          if (auto) old.cat = keywordCat(desc);
+          return;
+        }
+        if (list.some(y=>y.date===x.date && y.amount===x.amount)) return;
         list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:(desc.slice(0,60-usd.length)+usd), date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
         added++;
       });
@@ -1363,7 +1371,7 @@ async function syncGmail(manual){
       if (k===viewMonth) items = list;
     }
     LS.set("gmailSeen", [...seen].slice(-3000));
-    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now());
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); LS.set("gmailV", 4);
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"traspaso":"traspasos"} entre tus cuentas` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
