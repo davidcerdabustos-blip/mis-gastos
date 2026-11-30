@@ -1553,6 +1553,22 @@ setTimeout(()=>syncGmail(false), 800);
 // ---------- inicio ----------
 if (LS.get("dapV")!==2){ wealth.inv = wealth.inv.filter(d=>!d.gid && !d.rolled); LS.set("dapV", 2); LS.set("gmailLast", 0); }
 pruneDaps(); saveWealth();
+// Importación por enlace (#importar=...): los datos van en el enlace, no en el repositorio, y nunca salen del celular
+(()=>{
+  const m = location.hash.match(/importar=([^&]+)/); if (!m) return;
+  try{
+    const d = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1]).replace(/-/g,"+").replace(/_/g,"/")))));
+    const done = [];
+    (d.debts||[]).forEach(x=>{
+      if (!x || !x.name || wealth.debts.some(y=>(y.name||"").toLowerCase()===x.name.toLowerCase())) return;
+      wealth.debts.push(Object.assign({id:uid()}, x)); done.push(x.name);
+    });
+    if (d.cardStmt && d.cardStmt.date){ const cur = LS.get("cardStmt"); if (!cur || cur.date < d.cardStmt.date){ LS.set("cardStmt", Object.assign({paid:false}, d.cardStmt)); done.push("estado de cuenta de la tarjeta"); } }
+    saveWealth();
+    setTimeout(()=>{ setSync(done.length ? `Listo, agregué: ${done.join(", ")}. Míralo en Patrimonio.` : "Esos datos ya estaban en la app."); setTimeout(()=>setSync(""),10000); }, 300);
+  }catch(e){ setTimeout(()=>setSync("No pude leer ese enlace de importación."), 300); }
+  history.replaceState(null, "", location.pathname + location.search);
+})();
 syncDebtCat(); applyDebts();
 applyFixed();
 items = loadMonthLocal(viewMonth);
