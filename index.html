@@ -431,22 +431,25 @@ let wealth = (()=>{ try{ const w = JSON.parse(localStorage.getItem("gastos:wealt
 // Depósitos a plazo traídos del correo: cada renovación (aunque le agregues plata) reemplaza al que venció.
 function pruneDaps(){
   const today = todayISO();
-  // duplicados exactos
-  const keyOf = d => [d.start,d.end,d.amount].join("|"), seenK = new Set();
-  wealth.inv = wealth.inv.filter(d=>{ if (!(d.type==="dap" && d.gid)) return true; const k = keyOf(d); if (seenK.has(k)) return false; seenK.add(k); return true; });
+  // duplicados: el mismo depósito traído dos veces, o uno anotado a mano que también llegó por correo
+  const near = (x,y,n) => x && y && Math.abs(dayDiff(x,y))<=n;
+  const dup = (a,b) => near(a.end,b.end,5) && ((a.rolled||b.rolled) && near(a.start,b.start,5) || Math.abs((a.amount||0)-(b.amount||0)) <= Math.max(a.amount||0,b.amount||0)*0.03);
+  const score = d => (d.gid?2:0) + (d.rolled?-1:0);
   let changed = true;
   while (changed){
     changed = false;
     const daps = wealth.inv.filter(d=>d.type==="dap");
-    for (const d of daps.filter(d=>d.gid && d.end && d.end<=today)){
-      const next = daps.find(o=>o!==d && o.start && o.start>=d.start && Math.abs(dayDiff(d.end, o.start))<=5);
-      if (next){ wealth.inv = wealth.inv.filter(z=>z!==d); changed = true; break; }
+    for (const d of daps){
+      const twin = daps.find(o=>o!==d && dup(o,d) && (score(o)>score(d) || (score(o)===score(d) && o.id>d.id)));
+      if (twin){ wealth.inv = wealth.inv.filter(z=>z!==d); changed = true; break; }
+      // vencido y renovado (aunque le hayas agregado plata): queda solo el nuevo
+      if (d.end && d.end<=today && daps.some(o=>o!==d && o.start && o.start>=d.start && near(d.end,o.start,5))){ wealth.inv = wealth.inv.filter(z=>z!==d); changed = true; break; }
     }
   }
   // renovables sin correo de renovación: se renuevan solos con los intereses
   wealth.inv.filter(d=>d.type==="dap" && d.gid && (d.renovable || /renovable/i.test(d.name||"")) && d.end && d.end<today).forEach(d=>{
     let guard = 0;
-    while (d.end < today && guard++ < 24){ const c = dapCalc(d); d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo); delete d.final; }
+    while (d.end < today && guard++ < 24){ const c = dapCalc(d); d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo); delete d.final; d.rolled = true; }
   });
 }
 function cardInfo(){
