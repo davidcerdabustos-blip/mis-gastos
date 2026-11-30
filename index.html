@@ -554,8 +554,12 @@ function renderCalc(){
   const inc = config.income||0;
   $("cSueldoTx").textContent = inc ? `Sumar el sueldo: ${fmt(inc)} (si aún no llega)` : "Sumar el sueldo (anótalo en Presupuesto → Ingreso del mes)";
   $("cSueldoIn").checked = !!st.sueldoIn; $("cSueldoIn").disabled = !inc;
-  const cid = cashMode() && (config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name)) || {}).id;
-  const budget = config.cats.reduce((s,c)=>s+(c.id===cid ? 0 : (c.budget||0)),0), cuotas = 0, card = cardInfo().dueNow;
+  // La tarjeta se descuenta una sola vez, en su propia línea: se omite el presupuesto de toda categoría de tarjeta
+  // y las deudas tipo tarjeta. Las deudas anuales que vencen pronto también van en su propia línea.
+  const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
+  const near = annualDue();
+  const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || near.includes(d) ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+  const budget = config.cats.reduce((s,c)=>s+(isCardCat(c) ? 0 : c.id==="deudas" ? debtsBudget : (c.budget||0)),0), cuotas = 0, card = cardInfo().dueNow;
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
@@ -625,7 +629,7 @@ function markCardPaid(){
   render(); renderWealth();
 }
 // cuotas mensuales; una deuda con cuota anual (Fondo Solidario) aparta 1/12 cada mes
-const debtCuotas = () => Math.round(wealth.debts.reduce((s,d)=> s + (d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
+const debtCuotas = () => Math.round(wealth.debts.reduce((s,d)=> s + (cashMode() && d.type==="tarjeta" ? 0 : d.annual ? ((d.balance||0)>0 ? (d.cuota||0)/12 : 0) : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
 const annualDue = () => wealth.debts.filter(d=>d.annual && d.dueDate && (d.balance||0)>0 && dayDiff(todayISO(), d.dueDate)<=45);
 function payAnnual(d){
   const cur = mkey(todayISO());
