@@ -253,6 +253,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
         <div><small>Ingreso</small><b id="tIncome">—</b></div>
       </div>
     </section>
+    <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button></div>
     <div class="note" id="dapAlert" hidden><span id="dapAlertTx"></span><button id="goPat">Ver</button></div>
     <div class="note" id="setupNote" hidden><span>Aún no defines cuánto quieres gastar por categoría.</span><button id="goBudget">Armar presupuesto</button></div>
     <button class="impcard" id="impCard" type="button"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span><span><b>Subir cartola BancoEstado</b><span>Clasifico tus movimientos de crédito o débito automáticamente</span></span></button>
@@ -421,6 +422,22 @@ const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let config = {income:0, cats:DEFAULT_CATS.map(c=>({...c})), rules:{}};
 let viewMonth = mkey(todayISO());
 let wealth = (()=>{ try{ const w = JSON.parse(localStorage.getItem("gastos:wealth")); if (w && Array.isArray(w.inv) && Array.isArray(w.debts)) return w; }catch(e){} return {inv:[], debts:[]}; })();
+function cardInfo(){
+  const now = todayISO(), d0 = new Date(); d0.setDate(1);
+  const from = LS.get("cardPaid") || `${d0.getFullYear()}-${pad(d0.getMonth()+1)}-01`;
+  let owed = 0, n = 0, k = mkey(from);
+  for (let i=0; i<14 && k<=mkey(now); i++){
+    loadMonthLocal(k).forEach(x=>{ if (x.pay==="credito" && x.date>=from){ owed += x.amount; n++; } });
+    const [y,m] = k.split("-").map(Number); k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
+  }
+  return {owed, n, from};
+}
+function markCardPaid(){
+  const prev = LS.get("cardPaid"), tmr = addDays(todayISO(),1);
+  if (prev===tmr){ const back = LS.get("cardPaidPrev"); if (back) LS.set("cardPaid", back); else try{ localStorage.removeItem("gastos:cardPaid"); }catch(e){} }
+  else { LS.set("cardPaidPrev", prev||""); LS.set("cardPaid", tmr); }
+  render(); renderWealth();
+}
 const debtCuotas = () => wealth.debts.filter(d=>(d.left||0)>0).reduce((s,d)=>s+(d.cuota||0),0);
 let items = [];             // gastos del mes visible
 let monthCache = {};        // key -> items
@@ -516,6 +533,11 @@ function render(){
   $("tIncome").textContent = income ? fmt(income) : "—";
   $("setupNote").hidden = budget>0;
   renderDapAlert();
+  const cr = items.filter(x=>x.pay==="credito").reduce((s,x)=>s+x.amount,0), ci = cardInfo();
+  $("cardNote").hidden = !cr && !ci.owed;
+  $("cardNoteTx").textContent = `Débito ${fmt(spent-cr)} · Crédito ${fmt(cr)}.` + (ci.owed ? ` Debes ${fmt(ci.owed)} en la tarjeta; lo pagas el próximo mes y ese pago no se suma de nuevo.` : " Tarjeta al día.");
+  $("cardPaidBtn").textContent = ci.owed ? "Ya pagué la tarjeta" : "Deshacer";
+  $("cardPaidBtn").hidden = !ci.owed && !(LS.get("cardPaid")===addDays(todayISO(),1));
 
   const bar = $("heroBar"), today = $("heroToday");
   if (budget>0){
@@ -783,7 +805,7 @@ function toISO(str){
   if (!m[3] && iso>todayISO()) iso = `${y-1}-${pad(mo)}-${pad(d)}`;
   return iso;
 }
-const SKIP_RE = /ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO DE|PAGO TARJETA|PAGO DE TARJETA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
+const SKIP_RE = /ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO TARJETA|PAGO TC\b|PAGO DE TARJETA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
 function heuristicParse(text, pay){
   const lines = text.split(/\r?\n/).filter(l=>l.trim());
   const split = l => l.includes(";") ? l.split(";") : l.includes("\t") ? l.split("\t") : l.split(/\s{2,}/);
@@ -1003,7 +1025,7 @@ const DEBT_TYPES = {tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo"
 function dapCalc(d){
   const plazo = Math.max(1, dayDiff(d.start, d.end));
   const rm = d.rateBase==="anual" ? (d.rate||0)/12 : (d.rate||0);
-  const interes = Math.round((d.amount||0) * rm/100 * plazo/30);
+  const interes = d.final>d.amount ? d.final-d.amount : Math.round((d.amount||0) * rm/100 * plazo/30);
   const pasados = Math.min(plazo, Math.max(0, dayDiff(d.start, todayISO())));
   return {plazo, interes, final:(d.amount||0)+interes, dev:Math.round(interes*pasados/plazo), left:dayDiff(todayISO(), d.end)};
 }
@@ -1018,14 +1040,15 @@ function renderDapAlert(){
 }
 function renderWealth(){
   const inv = wealth.inv.reduce((s,d)=>s+invValue(d),0);
-  const debt = wealth.debts.reduce((s,d)=>s+(d.balance||0),0);
+  const card = cardInfo();
+  const debt = wealth.debts.reduce((s,d)=>s+(d.balance||0),0) + card.owed;
   $("nwBig").textContent = (inv-debt<0?"−":"") + fmt(Math.abs(inv-debt));
   $("nwBig").style.color = inv-debt<0 ? "var(--bad)" : "var(--fg)";
   $("nwInv").textContent = fmt(inv); $("nwDebt").textContent = fmt(debt);
   const cuotas = debtCuotas(), gan = wealth.inv.filter(d=>d.type==="dap").reduce((s,d)=>s+dapCalc(d).interes,0);
   $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
   $("invCount").textContent = wealth.inv.length ? String(wealth.inv.length) : "";
-  $("debtCount").textContent = wealth.debts.length ? String(wealth.debts.length) : "";
+  $("debtCount").textContent = (wealth.debts.length + (card.owed?1:0)) ? String(wealth.debts.length + (card.owed?1:0)) : "";
 
   const il = $("invList"); il.replaceChildren();
   if (!wealth.inv.length) il.append(el("div",{class:"empty"}, el("b",{},"Sin inversiones"), "Agrega tus depósitos a plazo: monto, tasa y fecha de vencimiento."));
@@ -1051,7 +1074,12 @@ function renderWealth(){
   });
 
   const dl = $("debtList"); dl.replaceChildren();
-  if (!wealth.debts.length) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
+  if (card.owed) dl.append(el("div",{class:"wcard"},
+    el("div",{class:"row"}, el("div",{class:"nm"}, el("b",{},"Tarjeta de crédito BancoEstado"), el("small",{},"Por pagar · se calcula sola")),
+      el("div",{class:"amt num"}, fmt(card.owed), el("small",{}, `${card.n} ${card.n===1?"compra":"compras"} desde el ${fmtDate(card.from)}`))),
+    el("div",{class:"meta"}, el("span",{},"Se paga el próximo mes desde tu cuenta. El pago no cuenta como gasto nuevo.")),
+    el("div",{class:"acts"}, el("button",{type:"button",class:"pri",onclick:markCardPaid},"Ya pagué la tarjeta"))));
+  if (!wealth.debts.length && !card.owed) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
   wealth.debts.forEach(d=>{
     const total = d.total || d.left || 0, paid = Math.max(0, total-(d.left||0));
     const r = total ? paid/total : 0;
@@ -1075,7 +1103,7 @@ function renderWealth(){
 }
 function renewDap(d){
   const c = dapCalc(d);
-  d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo);
+  d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo); delete d.final;
   saveWealth(); renderWealth(); render();
 }
 function payDebt(d){
@@ -1132,6 +1160,7 @@ $("wDel").onclick = ()=>{
   if (wKind==="inv") wealth.inv = wealth.inv.filter(x=>x!==wItem); else wealth.debts = wealth.debts.filter(x=>x!==wItem);
   saveWealth(); closeWealth(); renderWealth(); render();
 };
+$("cardPaidBtn").onclick = markCardPaid;
 $("wSheet").addEventListener("submit",e=>{
   e.preventDefault();
   const err = t => { $("wErr").textContent = t; };
@@ -1139,8 +1168,10 @@ $("wSheet").addEventListener("submit",e=>{
   o.type = $("wType").value; o.name = $("wName").value.trim();
   if (wKind==="inv"){
     if (o.type==="dap"){
+      const before = [o.amount,o.rate,o.rateBase,o.start,o.end].join("|");
       o.amount = digits($("wAmount").value); o.rate = numDec($("wRate").value); o.rateBase = $("wRateBase").value;
       o.start = $("wStart").value; o.end = $("wEnd").value;
+      if (before !== [o.amount,o.rate,o.rateBase,o.start,o.end].join("|")) delete o.final;
       if (!o.amount) return err("Escribe el monto invertido.");
       if (!o.start || !o.end || o.end<=o.start) return err("Revisa las fechas: el vencimiento debe ser después del inicio.");
       if (o.rate>15) return err("Esa tasa parece muy alta. Escríbela en porcentaje, por ejemplo 0,45.");
@@ -1240,7 +1271,8 @@ async function syncGmail(manual){
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   try{
-    const since = LS.get("gmailSince") || (Date.now() - 30*86400000);
+    if (LS.get("gmailV")!==2){ LS.set("gmailSince", Date.now() - 60*86400000); LS.set("gmailV", 2); }
+    const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let res;
     try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
     catch(ne){ throw {msg:"No pude conectarme con el script. Suele pasar cuando el acceso no está en «Cualquier usuario»: en el script toca Implementar → Gestionar implementaciones → editar (lápiz) → Quién tiene acceso: Cualquier usuario → Implementar."}; }
@@ -1254,7 +1286,29 @@ async function syncGmail(manual){
     }
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
     const seen = new Set(LS.get("gmailSeen")||[]);
-    const fresh = (data.items||[]).filter(x=>x && x.id && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
+    const all = (data.items||[]).filter(x=>x && x.id);
+    // traspasos entre cuentas propias y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
+    let removed = 0, daps = 0;
+    for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc")){
+      seen.add(x.id);
+      if (x.kind==="pagotc" && x.date && x.date > (LS.get("cardPaid")||"")) LS.set("cardPaid", x.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) continue;
+      const k = mkey(x.date), list = await loadMonth(k), n0 = list.length;
+      const keep = list.filter(y=>y.gid!==x.id); removed += n0-keep.length;
+      if (keep.length!==n0){ saveMonth(k, keep); if (k===viewMonth) items = keep; }
+    }
+    for (const x of all.filter(x=>x.kind==="dap" && x.amount>0 && x.start && x.end)){
+      if (seen.has(x.id) || wealth.inv.some(d=>d.gid===x.id)) { seen.add(x.id); continue; }
+      seen.add(x.id);
+      // si es la renovación de uno que ya tenías, reemplázalo
+      const prev = wealth.inv.find(d=>d.type==="dap" && d.end && d.end<=x.start && Math.abs(dapCalc(d).final - x.amount) <= Math.max(5000, x.amount*0.01));
+      if (prev) wealth.inv = wealth.inv.filter(d=>d!==prev);
+      const days = x.days || Math.max(1, dayDiff(x.start, x.end));
+      wealth.inv.push({id:uid(), type:"dap", name:"BancoEstado" + (x.renovable ? " (renovable)" : ""), amount:x.amount, rate: x.rate ? Math.round(x.rate*30/days*10000)/10000 : 0, rateBase:"mensual", start:x.start, end:x.end, final:x.final||0, gid:x.id});
+      daps++;
+    }
+    if (daps) saveWealth();
+    const fresh = all.filter(x=>(!x.kind || x.kind==="gasto") && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
     const by = {};
     fresh.forEach(x=>{ (by[mkey(x.date)] = by[mkey(x.date)]||[]).push(x); });
     let added = 0;
@@ -1273,9 +1327,10 @@ async function syncGmail(manual){
     }
     LS.set("gmailSeen", [...seen].slice(-800));
     LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now());
-    render();
-    if (added){ setSync(`Agregué ${added} ${added===1?"gasto":"gastos"} desde tus avisos de compra. Revisa la categoría tocando cada uno.`); setTimeout(()=>setSync(""),8000); }
-    if (manual) $("gmState").textContent = added ? `Listo: ${added} gastos nuevos.` : "Revisado: no hay compras nuevas.";
+    render(); renderWealth();
+    const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"traspaso":"traspasos"} entre tus cuentas` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
+    if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
+    if (manual) $("gmState").textContent = msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.";
     if (manual) setTimeout(renderGmail, 4000); else renderGmail();
   }catch(e){
     if (manual) $("gmState").textContent = (e && e.msg) || "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».";

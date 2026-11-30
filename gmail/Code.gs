@@ -1,4 +1,5 @@
-var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro} newer_than:60d';
+var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:60d';
+var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
 function configurar() {
   Logger.log('Permisos listos. Ahora copia el enlace de la Aplicación web (termina en /exec) y pégalo en la app.');
@@ -7,7 +8,7 @@ function configurar() {
 
 function probar() {
   var items = leer_(0);
-  Logger.log(items.length + ' avisos de compra encontrados en los últimos 60 días.');
+  Logger.log(items.length + ' avisos encontrados (compras, traspasos y depósitos a plazo).');
   items.slice(0, 5).forEach(function (x) { Logger.log(JSON.stringify(x)); });
 }
 
@@ -23,11 +24,18 @@ function json_(o) {
 function leer_(since) {
   var q = BUSQUEDA;
   if (since) q += ' after:' + Utilities.formatDate(new Date(since - 2 * 86400000), 'GMT', 'yyyy/MM/dd');
-  var out = [];
+  var out = [], ids = {};
   GmailApp.search(q, 0, 100).forEach(function (t) {
     t.getMessages().forEach(function (m) {
       if (since && m.getDate().getTime() < since - 2 * 86400000) return;
       var it = parsear_(m);
+      if (it) { ids[it.id] = 1; out.push(it); }
+    });
+  });
+  GmailApp.search(BUSQUEDA_DAP, 0, 50).forEach(function (t) {
+    t.getMessages().forEach(function (m) {
+      if (ids[m.getId()]) return;
+      var it = dap_(m);
       if (it) out.push(it);
     });
   });
@@ -38,9 +46,14 @@ function parsear_(m) {
   var subj = m.getSubject() || '';
   var body = (m.getPlainBody() || '').replace(/\s+/g, ' ').trim();
   var txt = subj + ' | ' + body;
-  if (/abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;
+  if (/dep[oó]sito a plazo/i.test(txt)) return dap_(m);
+  var kind = 'gasto';
+  var dest = (body.match(/Destino\s*:?\s*Producto\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,40}?)\s*(?:N[°º]|Nro|Numero|Número|Comentario|$)/i) || [])[1] || '';
+  if (/tarjeta|cr[eé]dito/i.test(dest) || /pago (?:de )?(?:tu |su )?tarjeta/i.test(txt)) kind = 'pagotc';
+  else if (/cuenta ?rut|cuenta ?pro|cuenta vista|cuenta corriente|ahorro|chequera/i.test(dest) && !/destinatario|nombre\s*:/i.test(body)) kind = 'traspaso';
+  if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;
   var NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
-  var mm = txt.match(new RegExp('(?:por|monto:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
+  var mm = txt.match(new RegExp('(?:por|monto(?: total)?:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
            txt.match(new RegExp('(USD|US\\$|U\\$S|\\$)\\s?' + NUM, 'i'));
   if (!mm) return null;
   var value = parseFloat(mm[2].replace(/\./g, '').replace(',', '.'));
@@ -63,6 +76,8 @@ function parsear_(m) {
     if (!isNaN(cand) && Math.abs(cand - d) < 10 * 86400000) d = cand;
   }
   return {
+    kind: kind,
+    dest: dest.trim(),
     id: m.getId(),
     date: Utilities.formatDate(d, 'America/Santiago', 'yyyy-MM-dd'),
     amount: amount,
@@ -71,6 +86,30 @@ function parsear_(m) {
     merchant: merchant,
     pay: pay,
     subject: subj.slice(0, 120)
+  };
+}
+
+function dap_(m) {
+  var body = (m.getSubject() || '') + ' | ' + (m.getPlainBody() || '').replace(/\s+/g, ' ');
+  if (!/realizaste|contrataci|renova|renov[oó]|exitosamente/i.test(body)) return null;
+  var num = function (re) { var r = body.match(re); return r ? Number(r[1].replace(/\./g, '').replace(',', '.')) : 0; };
+  var fecha = function (re) { var r = body.match(re); return r ? r[3] + '-' + ('0' + r[2]).slice(-2) + '-' + ('0' + r[1]).slice(-2) : ''; };
+  var amount = num(/Plazo por \$\s?([\d.]+)/i) || num(/monto (?:inicial|invertido|depositado)\s*:?\s*\$\s?([\d.]+)/i);
+  var start = fecha(/Fecha de dep[oó]sito\s*:?\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i) || fecha(/con fecha (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+  var end = fecha(/vencimiento\s*:?\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i);
+  if (!amount || !start || !end) return null;
+  return {
+    kind: 'dap',
+    id: m.getId(),
+    date: start,
+    start: start,
+    end: end,
+    amount: amount,
+    final: num(/Monto final\s*:?\s*\$\s?([\d.]+)/i),
+    rate: num(/Tasa de inter[eé]s del per[ií]odo\s*:?\s*([\d.,]+)\s*%/i) || num(/Tasa[^:]{0,30}:\s*([\d,]+)\s*%/i),
+    days: num(/Plazo\s*:\s*(\d+)\s*d[ií]as/i),
+    renovable: /renovable/i.test(body),
+    account: ((body.match(/Cuenta de cargo\s*:?\s*([^.|]{3,40})/i) || [])[1] || '').trim()
   };
 }
 
