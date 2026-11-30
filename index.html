@@ -279,6 +279,22 @@ html.priv :is(#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,
 #monthLbl{white-space:nowrap}
 .brand small{white-space:nowrap}
 .eye svg{width:20px;height:20px}
+.list,.cats,.catd,.fxbox,.wlist,.mtools,.cat,.wcard{grid-template-columns:minmax(0,1fr)}
+main,.cat,.wcard{min-width:0}
+.linkbtn{white-space:nowrap}
+h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
+.fchips{max-width:100%}
+.top{min-width:0}
+.monthnav{min-width:0;flex:0 1 auto}
+@media (max-width:400px){
+  .brand small{display:none}
+  .top{gap:6px}
+  .monthnav button{width:30px}
+  #monthLbl{font-size:.92rem;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .eye{width:34px;height:34px}
+}
+@media (max-width:400px){ .brand{white-space:nowrap} .nw .split b{font-size:.98rem} .nw .split{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)} }
+@media (max-width:350px){ .brand{font-size:.95rem} #monthLbl{font-size:.85rem} }
 </style>
 </head>
 <body>
@@ -707,7 +723,7 @@ function el(tag, attrs, ...kids){
 
 function render(){
   const [y,m] = viewMonth.split("-").map(Number);
-  $("monthLbl").textContent = `${MONTHS[m-1]} ${y}`;
+  $("monthLbl").textContent = innerWidth<400 ? `${MONTHS[m-1].slice(0,3)} ${y}` : `${MONTHS[m-1]} ${y}`;
   const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
   const budget = config.cats.reduce((s,c)=>s+(c.budget||0),0);
   const income = config.income||0;
