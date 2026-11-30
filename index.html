@@ -1581,7 +1581,8 @@ function stmtForm(st){
 }
 function renderWealth(){
   try{ renderCalc(); }catch(e){}
-  const inv = wealth.inv.reduce((s,d)=>s+invValue(d),0);
+  // Ahorro e inversiones = capital de los depósitos vigentes (sin intereses aún no pagados; los vencidos ya están en la cuenta) + otras inversiones.
+  const inv = wealth.inv.reduce((s,d)=>s+(d.type==="dap" ? (d.end && d.end<todayISO() ? 0 : (d.amount||0)) : invValue(d)),0);
   const card = cardInfo();
   const debt = wealth.debts.reduce((s,d)=>s+(d.balance||0),0) + card.owed;
   // Lo destacado es lo que tienes ahorrado; las deudas se pagan en el tiempo y se ven aparte.
