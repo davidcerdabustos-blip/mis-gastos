@@ -407,7 +407,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 
   <main id="viewPat" hidden>
     <section class="nw" aria-live="polite">
-      <div><div class="label">Patrimonio neto</div><div class="big num" id="nwBig">$0</div><div class="hint num" id="nwSub" style="margin:4px 0 0"></div></div>
+      <div><div class="label">Ahorro e inversiones</div><div class="big num" id="nwBig">$0</div><div class="hint num" id="nwSub" style="margin:4px 0 0"></div></div>
       <div class="split num">
         <div class="pos"><small>Inversiones</small><b id="nwInv">$0</b></div>
         <div class="neg"><small>Deuda total</small><b id="nwDebt">$0</b><small id="nwMonth" style="display:block;margin-top:2px"></small></div>
@@ -1563,13 +1563,14 @@ function renderWealth(){
   const inv = wealth.inv.reduce((s,d)=>s+invValue(d),0);
   const card = cardInfo();
   const debt = wealth.debts.reduce((s,d)=>s+(d.balance||0),0) + card.owed;
-  $("nwBig").textContent = (inv-debt<0?"−":"") + fmt(Math.abs(inv-debt));
-  $("nwBig").style.color = inv-debt<0 ? "var(--bad)" : "var(--fg)";
+  // Lo destacado es lo que tienes ahorrado; las deudas se pagan en el tiempo y se ven aparte.
+  $("nwBig").textContent = fmt(inv);
+  $("nwBig").style.color = "var(--fg)";
   $("nwInv").textContent = fmt(inv); $("nwDebt").textContent = fmt(debt);
   const month = wealth.debts.reduce((s,d)=>s+(!d.annual && (d.left||0)>0 ? (d.cuota||0) : 0),0) + (card.dueNow||0) + annualDue().filter(d=>dayDiff(todayISO(), d.dueDate)<=31).reduce((s,d)=>s+(d.cuota||0),0);
   $("nwMonth").textContent = month ? `Este mes pagas ${fmt(month)}` : "";
   const cuotas = debtCuotas(), gan = wealth.inv.filter(d=>d.type==="dap").reduce((s,d)=>s+dapCalc(d).interes,0);
-  $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
+  $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : "", debt ? `si restaras todas las deudas: ${inv-debt<0?"−":""}${fmt(Math.abs(inv-debt))}` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
   $("invCount").textContent = wealth.inv.length ? String(wealth.inv.length) : "";
   $("debtCount").textContent = (wealth.debts.length + (card.owed?1:0)) ? String(wealth.debts.length + (card.owed?1:0)) : "";
 
