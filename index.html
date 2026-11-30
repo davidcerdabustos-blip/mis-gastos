@@ -563,13 +563,13 @@ function renderCalc(){
   const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
   const near = annualDue();
   const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || d.annual ? 0 : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
-  const budget = config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, mkey(todayISO()))),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
+  const budget = config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, viewMonth)),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   const need = budget + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need;
   $("cTotals").replaceChildren(...[
     el("div",{}, el("span",{},"Plata disponible"), el("b",{},fmt(disp))),
-    el("div",{}, el("span",{}, debtCuotas() ? "− Presupuesto del mes (con cuotas)" : "− Presupuesto del mes"), el("b",{},fmt(budget))),
+    el("div",{}, el("span",{}, `− Presupuesto de ${MONTHS[+viewMonth.slice(5)-1].toLowerCase()}` + (debtsBudget ? " (con cuotas)" : "")), el("b",{},fmt(budget))),
     cuotas ? el("div",{}, el("span",{},"− Cuotas de deudas"), el("b",{},fmt(cuotas))) : null,
     card ? el("div",{}, el("span",{},"− Tarjeta de crédito por pagar"), el("b",{},fmt(card))) : null,
     ...annualDue().map(d=>el("div",{}, el("span",{},`− ${d.name} (vence ${fmtDate(d.dueDate)})`), el("b",{},fmt(d.cuota)))),
@@ -1063,6 +1063,7 @@ function shiftMonth(d){
   let [y,m] = viewMonth.split("-").map(Number); m+=d; if(m<1){m=12;y--;} if(m>12){m=1;y++;}
   viewMonth = `${y}-${pad(m)}`; watchMonth();
   if (!$("viewPres").hidden) renderBudget();
+  if (!$("viewPat").hidden) renderWealth();
 }
 $("prevM").onclick = ()=>shiftMonth(-1); $("nextM").onclick = ()=>shiftMonth(1);
 
