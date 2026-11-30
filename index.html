@@ -523,6 +523,8 @@ const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let config = {income:0, cats:DEFAULT_CATS.map(c=>({...c})), rules:{}};
 let viewMonth = mkey(todayISO());
 let wealth = (()=>{ try{ const w = JSON.parse(localStorage.getItem("gastos:wealth")); if (w && Array.isArray(w.inv) && Array.isArray(w.debts)) return w; }catch(e){} return {inv:[], debts:[]}; })();
+const fixDebtType = d => { if (d && d.type==="universitario"){ if (/solidario/i.test(d.name||"")) d.type = "fsolidario"; else if (/\bcae\b|aval/i.test(d.name||"")) d.type = "cae"; } return d; };
+wealth.debts.forEach(fixDebtType);
 // Depósitos a plazo traídos del correo: cada renovación (aunque le agregues plata) reemplaza al que venció.
 function pruneDaps(){
   const today = todayISO();
@@ -1520,7 +1522,7 @@ const addDays = (iso,n) => { const d = new Date(iso+"T12:00:00"); d.setDate(d.ge
 const fmtDate = iso => { const d = new Date(iso+"T12:00:00"); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)} ${d.getFullYear()}`; };
 const pct = n => (Math.round(n*100)/100).toLocaleString("es-CL",{maximumFractionDigits:2})+"%";
 const INV_TYPES = {dap:"Depósito a plazo", fondo:"Fondo mutuo", apv:"APV", otro:"Otra inversión"};
-const DEBT_TYPES = {universitario:"Crédito universitario (CAE / Fondo Solidario)", tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo", hipotecario:"Crédito hipotecario", auto:"Crédito automotriz", linea:"Línea de crédito", otro:"Otra deuda"};
+const DEBT_TYPES = {cae:"Crédito con Aval del Estado (CAE)", fsolidario:"Fondo Solidario (cuota anual)", universitario:"Crédito universitario", tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo", hipotecario:"Crédito hipotecario", auto:"Crédito automotriz", linea:"Línea de crédito", otro:"Otra deuda"};
 function dapCalc(d){
   const plazo = Math.max(1, dayDiff(d.start, d.end));
   const rm = d.rateBase==="anual" ? (d.rate||0)/12 : (d.rate||0);
@@ -1930,7 +1932,7 @@ pruneDaps(); saveWealth();
     const done = [];
     (d.debts||[]).forEach(x=>{
       if (!x || !x.name || wealth.debts.some(y=>(y.name||"").toLowerCase()===x.name.toLowerCase())) return;
-      wealth.debts.push(Object.assign({id:uid()}, x)); done.push(x.name);
+      wealth.debts.push(fixDebtType(Object.assign({id:uid()}, x))); done.push(x.name);
     });
     (d.fixed||[]).forEach(x=>{
       if (!x || !x.name || !x.amount || (config.fixed||[]).some(y=>y.name.toLowerCase()===x.name.toLowerCase())) return;
