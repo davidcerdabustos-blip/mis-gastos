@@ -230,7 +230,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .settings input[type=password],.settings input[type=text]{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit}
 .settings a{color:var(--accent);font-weight:600}
 .ok{color:var(--accent);font-weight:700}
-html.priv :is(.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx){filter:blur(7px);transition:filter .2s}
+html.priv :is(#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx){filter:blur(7px);transition:filter .2s}
 .eye{border:1px solid var(--line);background:var(--surface);color:var(--fg);width:36px;height:36px;border-radius:12px;display:grid;place-items:center;margin-left:auto;flex:none}
 #monthLbl{white-space:nowrap}
 .brand small{white-space:nowrap}
@@ -341,7 +341,7 @@ html.priv :is(.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill
       <div><div class="label">Patrimonio neto</div><div class="big num" id="nwBig">$0</div><div class="hint num" id="nwSub" style="margin:4px 0 0"></div></div>
       <div class="split num">
         <div class="pos"><small>Inversiones</small><b id="nwInv">$0</b></div>
-        <div class="neg"><small>Deudas</small><b id="nwDebt">$0</b></div>
+        <div class="neg"><small>Deuda total</small><b id="nwDebt">$0</b><small id="nwMonth" style="display:block;margin-top:2px"></small></div>
       </div>
     </section>
 
@@ -1223,6 +1223,8 @@ function renderWealth(){
   $("nwBig").textContent = (inv-debt<0?"−":"") + fmt(Math.abs(inv-debt));
   $("nwBig").style.color = inv-debt<0 ? "var(--bad)" : "var(--fg)";
   $("nwInv").textContent = fmt(inv); $("nwDebt").textContent = fmt(debt);
+  const month = debtCuotas() + (card.dueNow||0);
+  $("nwMonth").textContent = month ? `Este mes pagas ${fmt(month)}` : "";
   const cuotas = debtCuotas(), gan = wealth.inv.filter(d=>d.type==="dap").reduce((s,d)=>s+dapCalc(d).interes,0);
   $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
   $("invCount").textContent = wealth.inv.length ? String(wealth.inv.length) : "";
