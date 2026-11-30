@@ -428,6 +428,27 @@ const uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 let config = {income:0, cats:DEFAULT_CATS.map(c=>({...c})), rules:{}};
 let viewMonth = mkey(todayISO());
 let wealth = (()=>{ try{ const w = JSON.parse(localStorage.getItem("gastos:wealth")); if (w && Array.isArray(w.inv) && Array.isArray(w.debts)) return w; }catch(e){} return {inv:[], debts:[]}; })();
+// Depósitos a plazo traídos del correo: cada renovación (aunque le agregues plata) reemplaza al que venció.
+function pruneDaps(){
+  const today = todayISO();
+  // duplicados exactos
+  const keyOf = d => [d.start,d.end,d.amount].join("|"), seenK = new Set();
+  wealth.inv = wealth.inv.filter(d=>{ if (!(d.type==="dap" && d.gid)) return true; const k = keyOf(d); if (seenK.has(k)) return false; seenK.add(k); return true; });
+  let changed = true;
+  while (changed){
+    changed = false;
+    const daps = wealth.inv.filter(d=>d.type==="dap");
+    for (const d of daps.filter(d=>d.gid && d.end && d.end<=today)){
+      const next = daps.find(o=>o!==d && o.start && o.start>=d.start && Math.abs(dayDiff(d.end, o.start))<=5);
+      if (next){ wealth.inv = wealth.inv.filter(z=>z!==d); changed = true; break; }
+    }
+  }
+  // renovables sin correo de renovación: se renuevan solos con los intereses
+  wealth.inv.filter(d=>d.type==="dap" && d.gid && (d.renovable || /renovable/i.test(d.name||"")) && d.end && d.end<today).forEach(d=>{
+    let guard = 0;
+    while (d.end < today && guard++ < 24){ const c = dapCalc(d); d.amount = c.final; d.start = d.end; d.end = addDays(d.end, c.plazo); delete d.final; }
+  });
+}
 function cardInfo(){
   const now = todayISO(), d0 = new Date(); d0.setDate(1);
   const from = LS.get("cardPaid") || `${d0.getFullYear()}-${pad(d0.getMonth()+1)}-01`;
@@ -1318,13 +1339,12 @@ async function syncGmail(manual){
       if (seen.has(x.id) || wealth.inv.some(d=>d.gid===x.id)) { seen.add(x.id); continue; }
       seen.add(x.id);
       // si es la renovación de uno que ya tenías, reemplázalo
-      const prev = wealth.inv.find(d=>d.type==="dap" && d.end && d.end<=x.start && Math.abs(dapCalc(d).final - x.amount) <= Math.max(5000, x.amount*0.01));
-      if (prev) wealth.inv = wealth.inv.filter(d=>d!==prev);
       const days = x.days || Math.max(1, dayDiff(x.start, x.end));
-      wealth.inv.push({id:uid(), type:"dap", name:"BancoEstado" + (x.renovable ? " (renovable)" : ""), amount:x.amount, rate: x.rate ? Math.round(x.rate*30/days*10000)/10000 : 0, rateBase:"mensual", start:x.start, end:x.end, final:x.final||0, gid:x.id});
+      if (wealth.inv.some(d=>d.type==="dap" && d.start===x.start && d.end===x.end && d.amount===x.amount)) continue;
+      wealth.inv.push({id:uid(), type:"dap", name:"BancoEstado" + (x.renovable ? " (renovable)" : ""), amount:x.amount, rate: x.rate ? Math.round(x.rate*30/days*10000)/10000 : 0, rateBase:"mensual", start:x.start, end:x.end, final:x.final||0, gid:x.id, renovable:!!x.renovable});
       daps++;
     }
-    if (daps) saveWealth();
+    if (daps){ pruneDaps(); saveWealth(); }
     const fresh = all.filter(x=>(!x.kind || x.kind==="gasto") && !seen.has(x.id) && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date));
     const by = {};
     fresh.forEach(x=>{ (by[mkey(x.date)] = by[mkey(x.date)]||[]).push(x); });
@@ -1358,6 +1378,7 @@ document.addEventListener("visibilitychange",()=>{ if (document.visibilityState=
 setTimeout(()=>syncGmail(false), 800);
 
 // ---------- inicio ----------
+pruneDaps(); saveWealth();
 items = loadMonthLocal(viewMonth);
 render();
 try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){}
