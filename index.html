@@ -1188,7 +1188,9 @@ async function runImport(getText){
     // traspasos a tus propias cuentas: el banco los marca «TEF A CUENTA <tu nombre>»; con ese nombre se reconocen los demás
     const own = [(String(text||"").toUpperCase().match(/TEF A CUENTA\s+([A-ZÑ]+\s+[A-ZÑ]+)/)||[])[1]].filter(Boolean);
     if (own.length) config.ownName = own[0]; const ownName = own[0] || config.ownName;
-    rows = rows.filter(r=>!SKIP_RE.test(r.desc||"") && !(CARDPAY_RE.test(r.desc||"") && !cashMode()) && !(ownName && /\bTEF\b/i.test(r.desc||"") && String(r.desc).toUpperCase().includes(" A "+ownName)));
+    rows = rows.filter(r=>!SKIP_RE.test(r.desc||"") && !(CARDPAY_RE.test(r.desc||"") && !cashMode()) && !(ownName && /TEF A CUENTA/i.test(r.desc||"")));
+    // transferencias a otra cuenta tuya: se muestran sin marcar; márcala si esa plata la gastas desde esa cuenta (por ejemplo bencina)
+    rows.forEach(r=>{ if (ownName && /\bTEF\b/i.test(r.desc||"") && String(r.desc).toUpperCase().includes(" A "+ownName)) r.own = true; });
     const used = new Set(), words = t => (String(t||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[A-Z]{3,}/g)||[]).filter(w=>!/^(PAGO|CUOTA|COMPRA|SEGURO|LUZ|AGUA|CREDITO|BANCOESTADO)$/.test(w));
     rows.forEach(r=>{
       r.suggested = r.cat;
@@ -1203,7 +1205,7 @@ async function runImport(getText){
         r.fixNote = {id:m.id, month:mkey(m.date), note:r.desc, cat: keywordCat(r.desc)};
       }
       r.dup = !!m;
-      r.on = !r.dup;
+      r.on = !r.dup && !r.own;
     });
     rows.sort((a,b)=>b.date.localeCompare(a.date));
     impRows = rows; status(""); renderImport(note);
@@ -1225,7 +1227,7 @@ function renderImport(note){
     config.cats.forEach(c=>{ const o = el("option",{value:c.id},c.name); if (c.id===r.cat) o.selected = true; sel.append(o); });
     const d = new Date(r.date+"T12:00:00");
     const row = el("div",{class:"irow"+(r.on?"":" off")}, cb,
-      el("div",{class:"tx"}, el("b",{}, r.desc), el("small",{}, `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}`, r.dup ? el("span",{class:"tag"},"ya registrado") : null)),
+      el("div",{class:"tx"}, el("b",{}, r.desc), el("small",{}, `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}`, r.dup ? el("span",{class:"tag"},"ya registrado") : r.own ? el("span",{class:"tag"},"a otra cuenta tuya: márcala si es gasto") : null)),
       el("span",{class:"v num"}, fmt(r.amount)), sel);
     cb.onchange = ()=>{ r.on = cb.checked; row.classList.toggle("off",!r.on); sumImport(note); };
     sel.onchange = ()=>{ r.cat = sel.value; };
