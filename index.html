@@ -336,7 +336,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button></div>
     <div class="note" id="dapAlert" hidden><span id="dapAlertTx"></span><button id="goPat">Ver</button></div>
     <div class="note" id="setupNote" hidden><span>Aún no defines cuánto quieres gastar por categoría.</span><button id="goBudget">Armar presupuesto</button></div>
-    <button class="impcard" id="impCard" type="button"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span><span><b>Subir cartola BancoEstado</b><span>Clasifico tus movimientos de crédito o débito automáticamente</span></span></button>
+    <button class="impcard" id="impCard" type="button"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span><span><b>Subir cartola <span id="impBankLbl">BancoEstado</span></b><span>Clasifico tus movimientos de crédito o débito automáticamente</span></span></button>
     <div class="sync" id="sync"></div>
 
     <h2>Por categoría <small id="catHint"></small></h2>
@@ -531,6 +531,7 @@ const PAYS = [{id:"credito",name:"Crédito BancoEstado",short:"Crédito"},{id:"d
 const BANK = () => (typeof config!=="undefined" && config.bank) || "BancoEstado";
 function applyBank(){
   PAYS.forEach(p=>{ if (p.id==="credito") p.name = "Crédito "+BANK(); if (p.id==="debito") p.name = "Débito "+BANK(); });
+  if ($("impBankLbl")) $("impBankLbl").textContent = BANK()==="Otro" ? "" : BANK();
   if ($("impBankTx")) $("impBankTx").textContent = "Excel, CSV o PDF descargado desde "+BANK();
   if ($("gmBox")) $("gmBox").hidden = BANK()!=="BancoEstado"; // los avisos por correo solo se leen de BancoEstado
 }
