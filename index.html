@@ -1884,13 +1884,15 @@ async function syncGmail(manual){
       throw {msg:"El script respondió con un error: " + (em ? em[0].replace(/\s+/g," ").trim() : `código ${res.status}`) + ". Mándale una captura a Claude."};
     }
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
-    const seen = new Set(LS.get("gmailSeen")||[]);
+    const seen = new Set(LS.get("gmailSeen")||[]), trasp = new Set(LS.get("gmailTrasp")||[]);
     const all = (data.items||[]).filter(x=>x && x.id);
+    // si un aviso que antes llegó como traspaso ahora llega como gasto (p. ej. plata a Copec Pay para bencina), se vuelve a considerar
+    all.forEach(x=>{ if (x.kind==="gasto" && trasp.has(x.id)){ seen.delete(x.id); trasp.delete(x.id); } });
     all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; else if (/entre mis cuentas|traspaso/i.test(x.subject||"")) x.kind = "traspaso"; });
     // traspasos entre cuentas propias y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
     let removed = 0, daps = 0;
     for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo")){
-      seen.add(x.id);
+      seen.add(x.id); if (x.kind==="traspaso") trasp.add(x.id);
       if (x.kind==="pagotc" && x.date && x.date > (LS.get("cardPaid")||"")) LS.set("cardPaid", x.date);
       if (x.kind==="pagotc" && cashMode() && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date||"")){ addCardPayment(x.amount, x.date, "gmail", {gid:x.id}); continue; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) continue;
@@ -1933,7 +1935,7 @@ async function syncGmail(manual){
       saveMonth(k, list);
       if (k===viewMonth) items = list;
     }
-    LS.set("gmailSeen", [...seen].slice(-3000));
+    LS.set("gmailSeen", [...seen].slice(-3000)); LS.set("gmailTrasp", [...trasp].slice(-500));
     LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); autoCardPaid(); LS.set("gmailV", 5);
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");

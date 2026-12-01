@@ -89,6 +89,10 @@ function parsear_(m) {
     var tw = to.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (hw.length >= 2 && hw.slice(0, 2).every(function (w) { return tw.indexOf(w.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) >= 0; })) kind = 'traspaso';
     merchant = 'Transferencia a ' + to.toLowerCase().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); });
+    // Plata que mandas a tu cuenta Copec Pay es para bencina: se cuenta como gasto de transporte, no como traspaso.
+    var banco = (body.match(/Hacia\s*:?.*?Banco\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}?)\s+(?:N[°º]|Producto|E-?mail|Comentario|$)/i) || [])[1] || '';
+    var coment = (body.match(/Comentario\s*:?\s*([^|]{1,40}?)(?:\s{2,}|$|\s+(?:Operaci|600 ?200|bancoestado))/i) || [])[1] || '';
+    if (/copec/i.test(banco)) { kind = 'gasto'; merchant = 'Copec Pay' + (coment ? ' (' + coment.trim() + ')' : ' (bencina)'); }
   }
   var me = !merchant && txt.match(/\ben\s+(.{3,80}?)\s+asociad[oa]/i);
   if (me) merchant = me[1].replace(/\s+\S*\.(?:com|co|cl|net|io)\S*/ig, '').replace(/\s+(?:CL|CHL|US|USA)$/i, '').trim().slice(0, 40);
