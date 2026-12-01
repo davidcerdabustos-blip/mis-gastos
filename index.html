@@ -1749,7 +1749,13 @@ function openWealth(kind, item){
       fld("Nombre", el("input",{id:"wName", maxlength:"40", placeholder:"Ej: Crédito BancoEstado", value:item?item.name||"":""})),
       el("div",{class:"two"}, fld("Saldo que debes", moneyIn("wBalance", item&&item.balance)), fld("Cuota mensual", moneyIn("wCuota", item&&item.cuota))),
       el("div",{class:"two"}, fld("Cuotas que faltan", el("input",{id:"wLeft", inputmode:"numeric", placeholder:"Ej: 24", value:item&&item.left!=null?String(item.left):""})), fld("Cuotas totales", el("input",{id:"wTotal", inputmode:"numeric", placeholder:"Opcional", value:item&&item.total?String(item.total):""}))),
-      el("div",{class:"two"}, fld("Tasa mensual (%)", decIn("wRate", item&&item.rate, "Opcional")), fld("Día de pago", el("input",{id:"wPayDay", inputmode:"numeric", placeholder:"Opcional", value:item&&item.payDay?String(item.payDay):""}))));
+      el("div",{class:"two"}, fld("Tasa mensual (%)", decIn("wRate", item&&item.rate, "Opcional")), fld("Día de pago", el("input",{id:"wPayDay", inputmode:"numeric", placeholder:"Opcional", value:item&&item.payDay?String(item.payDay):""}))),
+      el("label",{class:"hint",style:"display:flex;gap:8px;align-items:center;margin:0"}, el("input",{id:"wAnnual",type:"checkbox"}), "Se paga una vez al año (ej: Fondo Solidario)"),
+      el("div",{id:"wAnnBox"}, fld("Vence la cuota anual", el("input",{id:"wDue", type:"date", value:item&&item.dueDate||""}))));
+    const ann = f.querySelector("#wAnnual"), annBox = f.querySelector("#wAnnBox");
+    ann.checked = !!(item && item.annual);
+    const syncAnn = ()=>{ annBox.hidden = !ann.checked; };
+    ann.onchange = syncAnn; syncAnn();
   }
   $("wScrim").hidden = false;
 }
@@ -1819,6 +1825,8 @@ $("wSheet").addEventListener("submit",e=>{
     if (o.total && o.total<o.left) o.total = o.left;
     if (!o.total) o.total = wItem && wItem.total ? Math.max(wItem.total, o.left) : o.left;
     o.rate = numDec($("wRate").value); const pd = parseInt($("wPayDay").value,10); o.payDay = pd>=1 && pd<=31 ? pd : null;
+    o.annual = $("wAnnual").checked; o.dueDate = o.annual ? ($("wDue").value || null) : (o.dueDate||null);
+    if (o.annual && !o.dueDate) return err("Escribe cuándo vence la cuota anual.");
     if (!o.balance) return err("Escribe el saldo que debes.");
     if (!wItem) wealth.debts.push(o);
   }
