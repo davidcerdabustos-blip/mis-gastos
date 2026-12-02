@@ -1,4 +1,7 @@
-var BUSQUEDA = '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
+var BANCO = 'BancoEstado'; // o 'Banco de Chile'
+var BUSQUEDA = BANCO === 'Banco de Chile'
+  ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
+  : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
 function configurar() {
@@ -104,7 +107,7 @@ function parsear_(m) {
   }
   var tj = txt.match(/tarjeta de (cr[eé]dito|d[eé]bito)/i);
   var card = (txt.match(/terminada en\s*\**\s*(\d{4})/i) || [])[1] || '';
-  var pay = tj ? (/cr/i.test(tj[1]) ? 'credito' : 'debito') : hacia || /Desde\s*:?\s*Producto/i.test(body) ? 'debito' : /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
+  var pay = tj ? (/cr/i.test(tj[1]) ? 'credito' : 'debito') : hacia || /Desde\s*:?\s*Producto|con cargo a (?:su |tu )?cuenta|cuenta corriente/i.test(body) ? 'debito' : /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
   var d = m.getDate();
   var dm = body.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
   if (dm) {
