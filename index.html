@@ -2028,7 +2028,7 @@ function renderGmail(){
   const u = LS.get("gmailUrl"), last = LS.get("gmailLast");
   $("gmSave").textContent = u ? "Quitar" : "Guardar";
   $("gmUrl").value = ""; $("gmUrl").placeholder = u ? "Conectado" : "https://script.google.com/macros/s/…";
-  $("gmState").replaceChildren(u ? el("span",{}, el("span",{class:"ok"},"Gmail conectado. "), last ? `Última revisión: ${new Date(last).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. ` : "", el("button",{type:"button",class:"linkbtn",onclick:()=>syncGmail(true)},"Revisar ahora")) : "Sin conectar.");
+  $("gmState").replaceChildren(u ? el("span",{}, el("span",{class:"ok"},"Gmail conectado. "), last ? `Última revisión: ${new Date(last).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}. ` : "", el("button",{type:"button",class:"linkbtn",onclick:()=>syncGmail(true)},"Revisar ahora"), " · ", el("button",{type:"button",class:"linkbtn",onclick:()=>syncGmail(true,true)},"Traer el último año")) : "Sin conectar.");
   $("gmState2").textContent = u ? "conectado" : "automático";
 }
 $("gmCopy").onclick = async ()=>{
@@ -2061,7 +2061,7 @@ $("gmSave").onclick = ()=>{
   const v = exec.replace(/[#].*$/,"");
   LS.set("gmailUrl", v); renderGmail(); syncGmail(true);
 };
-async function syncGmail(manual){
+async function syncGmail(manual, full){
   const oauth = gOn() && LS.get("gmailMode")==="oauth";
   const u = oauth ? "oauth" : LS.get("gmailUrl"); if (!u || gmBusy) return;
   if (oauth && !gToken()){ if (manual) renderGmail(); return; } // sin token vigente: se pide con un toque en «Revisar correo»
@@ -2072,7 +2072,7 @@ async function syncGmail(manual){
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   LS.set("gmailLast", Date.now());
   try{
-    const rescan = LS.get("gmailV")!==5 || !hasData("gmail"); // sin gastos del correo guardados (p. ej. tras borrar los datos del navegador): trae el último año de nuevo
+    const rescan = full || LS.get("gmailV")!==5 || !hasData("gmail"); // sin gastos del correo guardados (p. ej. tras borrar los datos del navegador): trae el último año de nuevo
     if (rescan){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailSeen", []); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let data;
@@ -2146,8 +2146,10 @@ async function syncGmail(manual){
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
-    if (manual) $("gmState").textContent = msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.";
-    if (manual) setTimeout(renderGmail, 4000); else renderGmail();
+    const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
+    const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}, ${nG} de compras; versión 60)`;
+    if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det;
+    if (manual) setTimeout(renderGmail, 25000); else renderGmail();
   }catch(e){
     if (manual) $("gmState").textContent = (e && e.msg) || (oauth ? "No pude leer tu correo. Revisa tu conexión e intenta de nuevo." : "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».");
   } finally { gmBusy = false; }
