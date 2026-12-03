@@ -43,7 +43,7 @@ function doGet(e) {
     return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
   }
   var since = Number((e && e.parameter && e.parameter.since) || 0);
-  return json_({ ok: true, items: leer_(since) });
+  return json_({ ok: true, v: 3, items: leer_(since) });
 }
 
 function json_(o) {
