@@ -1,8 +1,8 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
-var VERSION_SCRIPT = 5; // la app muestra este número junto a «Copiar código del script»
+var VERSION_SCRIPT = 6; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
-  : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
+  : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:dinero} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
 var RESPALDO = 'Mis Gastos - respaldo.json';
