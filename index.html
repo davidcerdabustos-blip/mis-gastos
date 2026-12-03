@@ -2094,7 +2094,7 @@ async function syncGmail(manual, full){
     const all = (data.items||[]).filter(x=>x && x.id);
     // si un aviso que antes llegó como traspaso ahora llega como gasto (p. ej. plata a Copec Pay para bencina), se vuelve a considerar
     all.forEach(x=>{ if (x.kind==="gasto" && trasp.has(x.id)){ seen.delete(x.id); trasp.delete(x.id); } });
-    all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; else if (/entre mis cuentas|traspaso/i.test(x.subject||"")) x.kind = "traspaso"; });
+    all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; else if (/entre mis cuentas|traspaso/i.test(x.subject||"") && !/^Copec Pay/i.test(x.merchant||"")) x.kind = "traspaso"; });
     // traspasos entre cuentas propias y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
     let removed = 0, daps = 0;
     for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo")){
@@ -2147,7 +2147,7 @@ async function syncGmail(manual, full){
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
     const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
-    const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}, ${nG} de compras; versión 60)`;
+    const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}, ${nG} de compras; versión 61)`;
     if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det;
     if (manual) setTimeout(renderGmail, 25000); else renderGmail();
   }catch(e){
