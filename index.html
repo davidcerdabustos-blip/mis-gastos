@@ -2072,7 +2072,7 @@ async function syncGmail(manual){
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   LS.set("gmailLast", Date.now());
   try{
-    const rescan = LS.get("gmailV")!==5;
+    const rescan = LS.get("gmailV")!==5 || !hasData(); // sin gastos guardados (p. ej. tras borrar los datos del navegador): trae el último año de nuevo
     if (rescan){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailSeen", []); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let data;
