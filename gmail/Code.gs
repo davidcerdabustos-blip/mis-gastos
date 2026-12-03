@@ -1,4 +1,5 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
+var VERSION_SCRIPT = 4; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
@@ -43,7 +44,7 @@ function doGet(e) {
     return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
   }
   var since = Number((e && e.parameter && e.parameter.since) || 0);
-  return json_({ ok: true, v: 4, items: leer_(since) });
+  return json_({ ok: true, v: VERSION_SCRIPT, items: leer_(since) });
 }
 
 function json_(o) {

@@ -413,6 +413,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
         <li>Copia la URL de «Aplicación web» (botón <b>Copiar</b>, termina en <b>/exec</b>), pégala aquí y toca Guardar. Es privada: no la compartas.</li>
       </ol>
       <div class="row2"><button class="btn ghost" type="button" id="gmCopy">Copiar código del script</button><a class="btn ghost" href="gmail/Code.gs" target="_blank" rel="noopener" style="text-decoration:none">Ver código</a></div>
+      <p class="hint" style="margin:0" id="gmVer"></p>
       <div class="row2"><input type="password" id="gmUrl" placeholder="https://script.google.com/macros/s/…" autocomplete="off" aria-label="Enlace del script de Gmail"><button class="btn ghost" type="button" id="gmSave">Guardar</button></div>
       </div>
       <p class="hint" style="margin:0" id="gmState"></p>
@@ -2015,7 +2016,13 @@ async function readGmailOAuth(since){
   }
   return out;
 }
+const APP_V = 65, SCRIPT_V = 4; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+function renderVer(){
+  const pv = LS.get("gmailScriptV"), u = LS.get("gmailUrl");
+  $("gmVer").textContent = `Código para pegar: versión ${SCRIPT_V}.` + (u && pv ? ` Tu script publicado: versión ${pv}${pv>=SCRIPT_V ? " (al día)." : " (antigua: pega el código de nuevo y publica una Nueva versión)."}` : "") + ` App: versión ${APP_V}.`;
+}
 function renderGmail(){
+  try{ renderVer(); }catch(e){}
   const oauth = gOn(), conn = oauth && LS.get("gmailMode")==="oauth";
   $("gOauth").hidden = !oauth; $("gScript").hidden = oauth;
   if (oauth){
@@ -2090,6 +2097,7 @@ async function syncGmail(manual, full){
     }
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
     }
+    if (!oauth) LS.set("gmailScriptV", data.v||1);
     const seen = new Set(LS.get("gmailSeen")||[]), trasp = new Set(LS.get("gmailTrasp")||[]);
     const all = (data.items||[]).filter(x=>x && x.id);
     // si un aviso que antes llegó como traspaso ahora llega como gasto (p. ej. plata a Copec Pay para bencina), se vuelve a considerar
@@ -2148,7 +2156,7 @@ async function syncGmail(manual, full){
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
     const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
     const nT = all.filter(x=>x.kind==="traspaso").length;
-    const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}: ${nG} de compras o transferencias, ${nT} entre tus cuentas; versión 64${oauth ? "" : data.v>=4 ? ", script al día" : ". OJO: tu script es una versión antigua, actualízalo con «Copiar código del script»"})`;
+    const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}: ${nG} de compras o transferencias, ${nT} entre tus cuentas; app versión ${APP_V}${oauth ? "" : data.v>=SCRIPT_V ? ", script al día" : ". OJO: tu script es una versión antigua, actualízalo con «Copiar código del script»"})`;
     if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det;
     if (manual) setTimeout(renderGmail, 25000); else renderGmail();
   }catch(e){
