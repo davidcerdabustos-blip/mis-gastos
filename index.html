@@ -2016,7 +2016,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 65, SCRIPT_V = 4; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = 66, SCRIPT_V = 5; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 function renderVer(){
   const pv = LS.get("gmailScriptV"), u = LS.get("gmailUrl");
   $("gmVer").textContent = `Código para pegar: versión ${SCRIPT_V}.` + (u && pv ? ` Tu script publicado: versión ${pv}${pv>=SCRIPT_V ? " (al día)." : " (antigua: pega el código de nuevo y publica una Nueva versión)."}` : "") + ` App: versión ${APP_V}.`;
@@ -2157,8 +2157,11 @@ async function syncGmail(manual, full){
     const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
     const nT = all.filter(x=>x.kind==="traspaso").length;
     const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}: ${nG} de compras o transferencias, ${nT} entre tus cuentas; app versión ${APP_V}${oauth ? "" : data.v>=SCRIPT_V ? ", script al día" : ". OJO: tu script es una versión antigua, actualízalo con «Copiar código del script»"})`;
-    if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det;
-    if (manual) setTimeout(renderGmail, 25000); else renderGmail();
+    const fmtD = d => { const [y,m,dd] = (d||"").split("-"); return dd ? `${+dd}/${+m}` : "?"; };
+    const tr = all.filter(x=>/transfer|tef\b/i.test(x.subject||"")).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,8)
+      .map(x=>`${fmtD(x.date)} ${x.amount ? "$"+Number(x.amount).toLocaleString("es-CL") : ""}: ${x.kind==="traspaso" ? "entre tus cuentas" : x.kind==="ignorado" ? "ignorado ("+(x.motivo||"")+")" : x.kind==="gasto" || !x.kind ? "gasto" : x.kind}${x.merchant ? " · "+x.merchant : ""}`);
+    if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det + (tr.length ? " Últimas transferencias: " + tr.join(" | ") : " No llegó ningún aviso de transferencia.");
+    if (manual) setTimeout(renderGmail, 90000); else renderGmail();
   }catch(e){
     if (manual) $("gmState").textContent = (e && e.msg) || (oauth ? "No pude leer tu correo. Revisa tu conexión e intenta de nuevo." : "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».");
   } finally { gmBusy = false; }

@@ -1,5 +1,5 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
-var VERSION_SCRIPT = 4; // la app muestra este número junto a «Copiar código del script»
+var VERSION_SCRIPT = 5; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
@@ -90,6 +90,10 @@ function leer_(since) {
   return out;
 }
 
+function ignorado_(m, motivo) {
+  return { kind: 'ignorado', motivo: motivo, id: m.getId(), date: Utilities.formatDate(m.getDate(), 'America/Santiago', 'yyyy-MM-dd'), subject: (m.getSubject() || '').slice(0, 120) };
+}
+
 function parsear_(m) {
   var subj = m.getSubject() || '';
   var body = (m.getPlainBody() || '').replace(/\s+/g, ' ').trim();
@@ -101,13 +105,15 @@ function parsear_(m) {
   else if (/entre mis cuentas|traspaso/i.test(subj + ' ' + body.slice(0, 300))) kind = 'traspaso';
   else if (/tarjeta|cr[eé]dito/i.test(dest) || /pago (?:de )?(?:tu |su )?tarjeta/i.test(txt)) kind = 'pagotc';
   else if (/cuenta ?rut|cuenta ?pro|cuenta vista|cuenta corriente|ahorro|chequera/i.test(dest) && !/destinatario|nombre\s*:/i.test(body)) kind = 'traspaso';
-  if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt)) return null;
+  // abonos que recibes no son gasto (pero una transferencia que haces tú, con «Hacia» o «Acabas de realizar», sí)
+  if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt) && !/Hacia\s*:?\s*Nombre|acabas de realizar|monto transferido/i.test(body)) return ignorado_(m, 'parece un abono recibido');
   var NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
-  var mm = txt.match(new RegExp('(?:por|monto(?: total)?:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
+  var mm = txt.match(new RegExp('monto transferido\\s*:?\\s*(\\$)?\\s?' + NUM, 'i')) ||
+           txt.match(new RegExp('(?:\\bpor|monto(?: total)?:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
            txt.match(new RegExp('(USD|US\\$|U\\$S|\\$)\\s?' + NUM, 'i'));
-  if (!mm) return null;
+  if (!mm) return ignorado_(m, 'no encontré el monto');
   var value = parseFloat(mm[2].replace(/\./g, '').replace(',', '.'));
-  if (!value) return null;
+  if (!value) return ignorado_(m, 'monto en cero');
   var currency = /U/i.test(mm[1] || '') ? 'USD' : 'CLP';
   var amount = currency === 'USD' ? Math.round(value * dolar_()) : Math.round(value);
   var merchant = '';
