@@ -424,6 +424,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <p class="hint" style="margin:0">Tus datos viven solo en este celular. Descarga un respaldo de vez en cuando, o para pasarlos a otro teléfono.</p>
       <div class="addcat" style="margin:0 0 10px"><input id="impLink" style="width:0" placeholder="Pega un enlace de importación" autocomplete="off" aria-label="Enlace de importación"><button class="btn ghost" type="button" id="impLinkBtn">Agregar</button></div>
       <div class="row2"><button class="btn ghost" type="button" id="bkExport">Descargar respaldo</button><label class="btn ghost" for="bkFile" style="cursor:pointer">Cargar respaldo<input class="vh" type="file" id="bkFile" accept=".json,application/json"></label></div>
+      <div id="bkDrive" hidden style="display:grid;gap:6px"><p class="hint" style="margin:0" id="bkDriveTx"></p><button class="btn ghost" type="button" id="bkRestore">Recuperar desde Google Drive</button></div>
       <p class="hint" style="margin:0" id="bkState"></p>
     </div>
   </main>
@@ -1842,6 +1843,7 @@ $("wSheet").addEventListener("submit",e=>{
 
 // ---------- ajustes: clave y respaldo ----------
 function renderSettings(){
+  try{ renderDrive(); }catch(e){}
   $("bankSel").value = BANK(); applyBank();
   const hasPin = !!LS.get("pin");
   $("pinNew").hidden = hasPin; $("pinBtn").textContent = hasPin ? "Quitar contraseña" : "Poner";
@@ -1859,9 +1861,55 @@ $("apiSave").onclick = ()=>{
   if (!provider(v)){ $("apiState").textContent = "Esa clave parece incompleta. Cópiala de nuevo completa desde AI Studio."; return; }
   LS.set("apikey", v); renderSettings();
 };
-$("bkExport").onclick = ()=>{
-  const data = {app:"mis-gastos", version:2, exported:new Date().toISOString(), config, wealth, months:{}};
+const BK_EXTRA = ["cardStmt","calc","fixedDeleted","dapHidden","gmailDeleted","cardPaid"];
+function backupData(){
+  const data = {app:"mis-gastos", version:3, exported:new Date().toISOString(), config, wealth, months:{}, extra:{}};
   try{ for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k)) data.months[k.slice(9)] = JSON.parse(localStorage.getItem(k)); } }catch(e){}
+  BK_EXTRA.forEach(k=>{ const v = LS.get(k); if (v!=null) data.extra[k] = v; });
+  return data;
+}
+function restoreData(d){
+  if (!d || d.app!=="mis-gastos" || !d.config || !d.months) throw 0;
+  config = Object.assign({}, d.config, {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}, fixed:d.config.fixed||[]}); saveConfig();
+  if (d.wealth && Array.isArray(d.wealth.inv) && Array.isArray(d.wealth.debts)){ wealth = d.wealth; saveWealth(); }
+  Object.entries(d.extra||{}).forEach(([k,v])=>{ if (BK_EXTRA.includes(k) && LS.get(k)==null) LS.set(k, v); });
+  let n = 0;
+  for (const k of Object.keys(d.months)){
+    const cur = loadMonthLocal(k), ids = new Set(cur.map(x=>x.id));
+    const add = (d.months[k]||[]).filter(x=>!ids.has(x.id)); n += add.length;
+    saveMonth(k, cur.concat(add));
+  }
+  items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings(); try{ renderWealth(); }catch(e){}
+  return n;
+}
+const hasData = () => { for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k||"") && (JSON.parse(localStorage.getItem(k)||"[]")||[]).length) return true; } return false; };
+// Copia diaria en Google Drive a través del script del correo (solo si la app tiene gastos, para no pisar un buen respaldo con uno vacío)
+async function driveBackup(force){
+  const u = LS.get("gmailUrl"); if (!u || !/\/exec/.test(u) || !hasData()) return;
+  if (!force && Date.now() - (LS.get("driveAt")||0) < 20*3600000) return;
+  try{
+    const r = await fetch(u, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(backupData())});
+    const j = await r.json(); if (j && j.ok){ LS.set("driveAt", Date.now()); renderDrive(); }
+  }catch(e){}
+}
+function renderDrive(){
+  const u = LS.get("gmailUrl"), at = LS.get("driveAt");
+  $("bkDrive").hidden = !u;
+  $("bkDriveTx").textContent = !u ? "" : at ? `Copia en tu Google Drive: ${new Date(at).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}.` : "Se guarda una copia diaria en tu Google Drive (requiere el script actualizado).";
+}
+$("bkRestore").onclick = async ()=>{
+  const u = LS.get("gmailUrl"); if (!u) return;
+  $("bkState").textContent = "Buscando tu respaldo en Google Drive…";
+  try{
+    const j = await (await fetch(u + (u.includes("?")?"&":"?") + "respaldo=1")).json();
+    if (!("backup" in j)) throw {msg:"Tu script es una versión antigua: pega el código nuevo, ejecuta «configurar» y toca Implementar → Gestionar implementaciones → lápiz → Nueva versión."};
+    if (!j.backup) throw {msg:"Todavía no hay un respaldo en tu Google Drive."};
+    const n = restoreData(j.backup);
+    $("bkState").textContent = `Respaldo del ${new Date(j.saved).toLocaleString("es-CL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})} recuperado: ${n} gastos.`;
+  }catch(e){ $("bkState").textContent = (e && e.msg) || "No pude leer el respaldo. Revisa que el script esté actualizado y con permiso de Google Drive."; }
+};
+$("bkExport").onclick = ()=>{
+  const data = backupData();
   const blob = new Blob([JSON.stringify(data)], {type:"application/json"});
   const a = el("a",{href:URL.createObjectURL(blob), download:`mis-gastos-${todayISO()}.json`});
   document.body.append(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000);
@@ -1870,17 +1918,7 @@ $("bkExport").onclick = ()=>{
 $("bkFile").addEventListener("change", async e=>{
   const f = e.target.files && e.target.files[0]; if (!f) return;
   try{
-    const d = JSON.parse(await f.text());
-    if (d.app!=="mis-gastos" || !d.config || !d.months) throw 0;
-    config = Object.assign({}, d.config, {income:d.config.income||0, cats:d.config.cats||[], rules:d.config.rules||{}, fixed:d.config.fixed||[]}); saveConfig();
-    if (d.wealth && Array.isArray(d.wealth.inv) && Array.isArray(d.wealth.debts)){ wealth = d.wealth; saveWealth(); }
-    let n = 0;
-    for (const k of Object.keys(d.months)){
-      const cur = loadMonthLocal(k), ids = new Set(cur.map(x=>x.id));
-      const add = (d.months[k]||[]).filter(x=>!ids.has(x.id)); n += add.length;
-      saveMonth(k, cur.concat(add));
-    }
-    items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings();
+    const n = restoreData(JSON.parse(await f.text()));
     $("bkState").textContent = `Respaldo cargado: ${n} gastos agregados.`;
   }catch(err){ $("bkState").textContent = "Ese archivo no es un respaldo de Mis Gastos."; }
   e.target.value = "";
@@ -2104,7 +2142,7 @@ async function syncGmail(manual){
       if (k===viewMonth) items = list;
     }
     LS.set("gmailSeen", [...seen].slice(-3000)); LS.set("gmailTrasp", [...trasp].slice(-500));
-    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); autoCardPaid(); LS.set("gmailV", 5);
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); autoCardPaid(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 5);
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }

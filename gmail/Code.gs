@@ -4,7 +4,10 @@ var BUSQUEDA = BANCO === 'Banco de Chile'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
+var RESPALDO = 'Mis Gastos - respaldo.json';
+
 function configurar() {
+  DriveApp.getRootFolder(); // pide el permiso de Google Drive para guardar el respaldo diario de la app
   Logger.log('Permisos listos. Ahora copia el enlace de la Aplicación web (termina en /exec) y pégalo en la app.');
   probar();
 }
@@ -15,7 +18,30 @@ function probar() {
   items.slice(0, 5).forEach(function (x) { Logger.log(JSON.stringify(x)); });
 }
 
+// Respaldo de la app en tu Google Drive: la app lo envía una vez al día y lo puede recuperar si se borran sus datos.
+function doPost(e) {
+  try {
+    var body = e.postData.contents, d = JSON.parse(body);
+    if (!d || d.app !== 'mis-gastos') return json_({ ok: false, error: 'no es un respaldo' });
+    var it = DriveApp.getFilesByName(RESPALDO);
+    if (it.hasNext()) { var f = it.next(); guardar_('Mis Gastos - respaldo anterior.json', f.getBlob().getDataAsString()); f.setContent(body); }
+    else DriveApp.createFile(RESPALDO, body, 'application/json');
+    return json_({ ok: true });
+  } catch (err) { return json_({ ok: false, error: String(err) }); }
+}
+
+function guardar_(name, content) {
+  var it = DriveApp.getFilesByName(name);
+  if (it.hasNext()) it.next().setContent(content); else DriveApp.createFile(name, content, 'application/json');
+}
+
 function doGet(e) {
+  if (e && e.parameter && e.parameter.respaldo) {
+    var it = DriveApp.getFilesByName(RESPALDO);
+    if (!it.hasNext()) return json_({ ok: true, backup: null });
+    var f = it.next();
+    return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
+  }
   var since = Number((e && e.parameter && e.parameter.since) || 0);
   return json_({ ok: true, items: leer_(since) });
 }
