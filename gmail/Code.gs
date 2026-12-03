@@ -43,7 +43,7 @@ function doGet(e) {
     return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
   }
   var since = Number((e && e.parameter && e.parameter.since) || 0);
-  return json_({ ok: true, v: 3, items: leer_(since) });
+  return json_({ ok: true, v: 4, items: leer_(since) });
 }
 
 function json_(o) {
@@ -121,7 +121,7 @@ function parsear_(m) {
     // Plata que mandas a tu cuenta Copec Pay es para bencina: se cuenta como gasto de transporte, no como traspaso.
     var banco = (body.match(/Hacia\s*:?.*?Banco\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}?)\s+(?:N[°º]|Producto|E-?mail|Comentario|$)/i) || [])[1] || '';
     var coment = (body.match(/Comentario\s*:?\s*([^|]{1,40}?)(?:\s{2,}|$|\s+(?:Operaci|600 ?200|bancoestado))/i) || [])[1] || '';
-    if (/copec/i.test(banco)) { kind = 'gasto'; merchant = 'Copec Pay' + (coment ? ' (' + coment.trim() + ')' : ' (bencina)'); }
+    if (/copec/i.test(banco) || /Banco\s*:?\s*Copec|Copec\s*Pay/i.test(body.slice(body.search(/Hacia/i)))) { kind = 'gasto'; merchant = 'Copec Pay' + (coment ? ' (' + coment.trim() + ')' : ' (bencina)'); }
   }
   var me = !merchant && txt.match(/\ben\s+(.{3,80}?)\s+asociad[oa]/i);
   if (me) merchant = me[1].replace(/\s+\S*\.(?:com|co|cl|net|io)\S*/ig, '').replace(/\s+(?:CL|CHL|US|USA)$/i, '').trim().slice(0, 40);
