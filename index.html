@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mis Gastos</title>
 <meta name="description" content="Control de gastos y presupuesto mensual en pesos chilenos.">
-<meta name="theme-color" content="#1F3B8C">
+<meta name="theme-color" content="#F8FAFE">
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem("gastos:theme"))||"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -19,24 +20,31 @@
 <style>
 /* Layout: una columna tipo app móvil; resumen del mes arriba, categorías y movimientos abajo, barra de pestañas fija y botón flotante para anotar. */
 :root{
-  --bg:#F2F4F9; --surface:#FFFFFF; --sunk:#E6EAF3; --fg:#16213A; --muted:#5E6A82; --line:#D9DFEC;
-  --accent:#1F3B8C; --accent-ink:#FFFFFF; --accent-soft:#DFE6F7;
-  --warn:#B27A12; --warn-soft:#F8EBD3; --bad:#C23B3B; --bad-soft:#F7DDD7;
-  --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
+  --bg:#F8FAFE; --surface:#FFFFFF; --sunk:#EEF2FA; --fg:#16213A; --muted:#5B6780; --line:#E3E8F2;
+  --accent:#1F3B8C; --accent-ink:#FFFFFF; --accent-soft:#E6EDFC;
+  --warn:#A86F0C; --warn-soft:#FBF0DA; --bad:#C23B3B; --bad-soft:#FBE4DF;
+  --hero:linear-gradient(160deg,#EEF3FF 0%,#DFE8FD 100%); --hero-bar:#2D56C4;
+  --hero-fg:#16213A; --hero-label:#1F3B8C; --hero-track:rgba(31,59,140,.12); --hero-glow:rgba(255,255,255,.6); --hero-line:#D3DEF8;
+  --fab:#1F3B8C; --fab-ink:#FFFFFF;
   --display:"Fraunces", Georgia, serif;
   --body:"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --shadow:0 8px 26px rgba(31,59,140,.14);
+  --shadow:0 6px 20px rgba(31,59,140,.10); color-scheme:light;
 }
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+/* Tema: claro por defecto; «auto» sigue al celular; «dark» siempre oscuro (Presupuesto → Apariencia). */
+@media (prefers-color-scheme: dark){:root[data-theme="auto"]{
   --bg:#0D1424; --surface:#151E33; --sunk:#1D2842; --fg:#E6ECF8; --muted:#94A1BC; --line:#27324D;
   --accent:#8AA8FF; --accent-ink:#0A1430; --accent-soft:#1B2A52;
   --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
+  --hero-fg:#FFFFFF; --hero-label:#FFFFFF; --hero-track:rgba(255,255,255,.25); --hero-glow:rgba(255,255,255,.08); --hero-line:transparent;
+  --fab:#1F3B8C; --fab-ink:#FFFFFF;
   --warn:#E3A948; --warn-soft:#3A2E17; --bad:#F07560; --bad-soft:#3D1F19;
   --shadow:0 6px 24px rgba(0,0,0,.45); color-scheme:dark;}}
 :root[data-theme="dark"]{
   --bg:#0D1424; --surface:#151E33; --sunk:#1D2842; --fg:#E6ECF8; --muted:#94A1BC; --line:#27324D;
   --accent:#8AA8FF; --accent-ink:#0A1430; --accent-soft:#1B2A52;
   --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
+  --hero-fg:#FFFFFF; --hero-label:#FFFFFF; --hero-track:rgba(255,255,255,.25); --hero-glow:rgba(255,255,255,.08); --hero-line:transparent;
+  --fab:#1F3B8C; --fab-ink:#FFFFFF;
   --warn:#E3A948; --warn-soft:#3A2E17; --bad:#F07560; --bad-soft:#3D1F19;
   --shadow:0 6px 24px rgba(0,0,0,.45); color-scheme:dark;}
 
@@ -63,13 +71,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .monthnav span{min-width:104px;text-align:center;font-weight:700;font-size:.92rem;text-transform:capitalize}
 
 /* Resumen */
-.hero{background:var(--hero);color:#FFFFFF;border-radius:22px;padding:20px 20px 18px;display:grid;gap:14px;position:relative;overflow:hidden}
-.hero::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.08);pointer-events:none}
+.hero{background:var(--hero);color:var(--hero-fg);border:1px solid var(--hero-line);border-radius:22px;padding:20px 20px 18px;display:grid;gap:14px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:var(--hero-glow);pointer-events:none}
+.hero>*{position:relative;z-index:1}
 .hero .meter i{background:var(--hero-bar)}
-.hero .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;opacity:.85;font-weight:600}
+.hero .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;opacity:.85;font-weight:700;color:var(--hero-label)}
 .hero .big{font-family:var(--display);font-weight:700;font-size:clamp(2.1rem,9vw,2.8rem);line-height:1;letter-spacing:-.02em}
 .hero .sub{font-size:.9rem;opacity:.9}
-.meter{height:10px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden;position:relative}
+.meter{height:10px;border-radius:99px;background:var(--hero-track);overflow:hidden;position:relative}
 .meter i{position:absolute;inset:0 auto 0 0;border-radius:99px;background:currentColor;transition:width .4s ease}
 .meter .today{position:absolute;top:-3px;bottom:-3px;width:2px;background:currentColor;opacity:.55}
 .trio{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -194,7 +203,7 @@ button.pay[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 1p
 .tabs button{border:0;background:transparent;padding:10px;border-radius:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.8rem}
 .tabs button svg{width:22px;height:22px}
 .tabs button[aria-selected="true"]{color:var(--accent);background:var(--accent-soft)}
-.fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:#1F3B8C;color:#FFFFFF;padding:15px 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px}
+.fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:var(--fab);color:var(--fab-ink);padding:15px 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px}
 @media (min-width:600px){.fab{right:calc(50% - 280px + 18px)}}
 
 /* Importar cartola */
@@ -278,6 +287,9 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .settings .row2{display:flex;gap:8px;flex-wrap:wrap}
 .settings input[type=password],.settings input[type=text]{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit}
 .settings a{color:var(--accent);font-weight:600}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--sunk);border-radius:12px;padding:4px}
+.seg button{border:0;background:transparent;border-radius:9px;padding:9px 4px;font-weight:700;font-size:.85rem;color:var(--muted)}
+.seg button[aria-checked="true"]{background:var(--surface);color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .ok{color:var(--accent);font-weight:700}
 html.priv :is(#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx){filter:blur(7px);transition:filter .2s}
 .eye{border:1px solid var(--line);background:var(--surface);color:var(--fg);width:36px;height:36px;border-radius:12px;display:grid;place-items:center;margin-left:auto;flex:none}
@@ -464,6 +476,16 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <p class="hint" style="margin:0" id="pinState"></p>
       <div class="row2" id="bioRow" hidden><button class="btn ghost" type="button" id="bioBtn">Activar huella</button></div>
       <p class="hint" style="margin:0" id="bioState"></p>
+    </div>
+
+    <h2>Apariencia</h2>
+    <div class="panel settings" style="padding:14px">
+      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Apariencia">
+        <button type="button" role="radio" data-t="light">Claro</button>
+        <button type="button" role="radio" data-t="dark">Oscuro</button>
+        <button type="button" role="radio" data-t="auto">Automático</button>
+      </div>
+      <p class="hint" style="margin:0" id="themeHint"></p>
     </div>
 
     <h2>Avisos en el celular</h2>
@@ -1447,7 +1469,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 76;
+const APP_VER = 77;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2419,6 +2441,19 @@ function renderNotif(){
     : config.notif && st==="granted" ? "Avisos activados ✓" : "";
   if (config.notif && st==="granted"){ $("notifState").append(" ", el("button",{class:"mini",type:"button",onclick:()=>{ config.notif = false; saveConfig(); renderNotif(); }},"Desactivar")); }
 }
+// Apariencia: claro (por defecto), oscuro o automático (sigue al celular)
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(){
+  const t = LS.get("theme") || "light"; document.documentElement.dataset.theme = t;
+  const dark = t==="dark" || (t==="auto" && darkMQ.matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#0D1424" : "#F8FAFE";
+  document.querySelectorAll("#themeSeg button").forEach(b=>b.setAttribute("aria-checked", b.dataset.t===t));
+  $("themeHint").textContent = t==="auto" ? "Cambia sola según el modo claro u oscuro de tu celular." : t==="dark" ? "Fondo oscuro, más cómodo de noche." : "Fondo blanco y colores suaves.";
+}
+document.querySelectorAll("#themeSeg button").forEach(b=>b.onclick=()=>{ LS.set("theme", b.dataset.t); applyTheme(); });
+darkMQ.addEventListener?.("change", applyTheme);
+applyTheme();
+
 $("notifBtn").onclick = async ()=>{
   try{ const r = await Notification.requestPermission(); config.notif = r==="granted"; saveConfig(); renderNotif();
     if (r==="granted") notify("test:"+Date.now(), "Mis Gastos", "Listo: te avisaré de tu presupuesto y de tus cuotas."); }catch(e){ renderNotif(); }
