@@ -483,13 +483,22 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <div id="gScript" style="display:grid;gap:10px">
       <ol class="hint" style="margin:0;padding-left:18px;display:grid;gap:4px">
         <li>Abre <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a> con la cuenta donde te llegan los avisos.</li>
-        <li>Borra lo que aparece, pega el código (botón de abajo) y guarda.</li>
+        <li>Borra lo que aparece, pega el código (botón de abajo) y guarda. El código ya trae tu clave secreta: así, aunque alguien vea el enlace, no puede ver tus gastos.</li>
         <li>Elige la función <b>configurar</b>, toca <b>Ejecutar</b> y acepta los permisos (si dice «Google no verificó esta app»: Configuración avanzada → Ir a…).</li>
         <li>Toca <b>Implementar → Nueva implementación</b> → engranaje → <b>Aplicación web</b>. Ejecutar como: <b>Yo</b>. Quién tiene acceso: <b>Cualquier usuario</b>. Toca <b>Implementar</b>.</li>
         <li>Copia la URL de «Aplicación web» (botón <b>Copiar</b>, termina en <b>/exec</b>), pégala aquí y toca Guardar. Es privada: no la compartas.</li>
       </ol>
       <div class="row2"><button class="btn ghost" type="button" id="gmCopy">Copiar código del script</button><a class="btn ghost" href="gmail/Code.gs" target="_blank" rel="noopener" style="text-decoration:none">Ver código</a></div>
       <p class="hint" style="margin:0" id="gmVer"></p>
+      <p class="hint" style="margin:0" id="gmKeyWarn" hidden></p>
+      <details id="gmKeyBox"><summary class="hint" style="cursor:pointer">Clave del script</summary>
+        <div style="display:grid;gap:8px;margin-top:8px">
+          <p class="hint" style="margin:0">La app la crea sola y la pone en el código que copias. Solo la necesitas si usas la app en otro celular: copia la clave aquí y pégala en el otro.</p>
+          <div class="row2"><input type="password" id="gmKey" autocomplete="off" spellcheck="false" aria-label="Clave del script"><button class="btn ghost" type="button" id="gmKeyShow">Mostrar</button></div>
+          <div class="row2"><button class="btn ghost" type="button" id="gmKeyCopy">Copiar clave</button><button class="btn ghost" type="button" id="gmKeySave">Guardar clave pegada</button></div>
+          <p class="hint" style="margin:0" id="gmKeyState"></p>
+        </div>
+      </details>
       <div class="row2"><input type="password" id="gmUrl" placeholder="https://script.google.com/macros/s/…" autocomplete="off" aria-label="Enlace del script de Gmail"><button class="btn ghost" type="button" id="gmSave">Guardar</button></div>
       </div>
       <p class="hint" style="margin:0" id="gmState"></p>
@@ -1438,7 +1447,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 75;
+const APP_VER = 76;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2050,7 +2059,7 @@ async function driveBackup(force){
   const u = LS.get("gmailUrl"); if (!u || !/\/exec/.test(u) || !hasData()) return;
   if (!force && Date.now() - (LS.get("driveAt")||0) < 20*3600000) return;
   try{
-    const r = await fetch(u, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(backupData())});
+    const r = await fetch(u, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(Object.assign({}, backupData(), (LS.get("gmailScriptV")||0) >= 7 ? {k: gKey()} : {}))});
     const j = await r.json(); if (j && j.ok){ LS.set("driveAt", Date.now()); renderDrive(); }
   }catch(e){}
 }
@@ -2063,7 +2072,8 @@ $("bkRestore").onclick = async ()=>{
   const u = LS.get("gmailUrl"); if (!u) return;
   $("bkState").textContent = "Buscando tu respaldo en Google Drive…";
   try{
-    const j = await (await fetch(u + (u.includes("?")?"&":"?") + "respaldo=1")).json();
+    const c = await gmCall(u, {accion:"respaldo"}, "respaldo=1"), j = c.json || await c.res.json();
+    if (j.error==="clave") throw {msg: keyMsg()};
     if (!("backup" in j)) throw {msg:"Tu script es una versión antigua: pega el código nuevo, ejecuta «configurar» y toca Implementar → Gestionar implementaciones → lápiz → Nueva versión."};
     if (!j.backup) throw {msg:"Todavía no hay un respaldo en tu Google Drive."};
     const n = restoreData(j.backup);
@@ -2177,13 +2187,32 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 75, SCRIPT_V = 6; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = 76, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+// Clave secreta del script de Gmail: la app la crea una vez y la mete en el código que se copia (var CLAVE).
+function gKey(make){
+  let k = LS.get("gmailKey");
+  if (!k && make){ const a = new Uint8Array(18); crypto.getRandomValues(a); k = Array.from(a, b=>"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"[b%56]).join(""); LS.set("gmailKey", k); }
+  return k || "";
+}
+// Habla con el script por POST con la clave dentro del mensaje. Si el script es antiguo (sin «accion»), vuelve al GET de antes.
+async function gmCall(u, payload, getQs){
+  const k = gKey();
+  const r = await fetch(u, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(Object.assign({k}, payload))});
+  const body = await r.text();
+  let j = null; try{ j = JSON.parse(body); }catch(e){}
+  if (j && j.error==="no es un respaldo") return {res: await fetch(u + (u.includes("?")?"&":"?") + getQs, {redirect:"follow"})};
+  return {res:r, body, json:j};
+}
+const keyMsg = () => LS.get("gmailKey") ? "La clave de esta app no coincide con la del script. Si usas la app en otro celular, abre «Clave del script» allá, cópiala y pégala aquí. Si no, toca «Copiar código del script», pégalo en el script y publica una Nueva versión." : "Tu script tiene clave y esta app no la tiene. Abre «Clave del script», pega la clave y toca «Guardar clave pegada».";
 function renderVer(){
   const pv = LS.get("gmailScriptV"), u = LS.get("gmailUrl");
   $("gmVer").textContent = `Código para pegar: versión ${SCRIPT_V}.` + (u && pv ? ` Tu script publicado: versión ${pv}${pv>=SCRIPT_V ? " (al día)." : " (antigua: pega el código de nuevo y publica una Nueva versión)."}` : "") + ` App: versión ${APP_V}.`;
+  const nk = u && (pv < 7 || LS.get("gmailNoKey"));
+  $("gmKeyWarn").hidden = !nk;
+  $("gmKeyWarn").replaceChildren(el("b",{},"Protege tu script: "), "hoy cualquiera que tenga el enlace podría ver tus gastos. Toca «Copiar código del script», pégalo en script.google.com (borra el anterior) y guarda; luego Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar. El enlace no cambia.");
 }
 function renderGmail(){
-  try{ renderVer(); }catch(e){}
+  try{ renderVer(); renderKey(); }catch(e){}
   const oauth = gOn(), conn = oauth && LS.get("gmailMode")==="oauth";
   $("gOauth").hidden = !oauth; $("gScript").hidden = oauth;
   if (oauth){
@@ -2201,11 +2230,21 @@ function renderGmail(){
 }
 $("gmCopy").onclick = async ()=>{
   try{
-    const code = (await (await fetch("gmail/Code.gs",{cache:"no-cache"})).text()).replace(/^var BANCO = '[^']*';/m, `var BANCO = '${BANK()==="Banco de Chile" ? "Banco de Chile" : "BancoEstado"}';`);
-    await navigator.clipboard.writeText(code);
+    const code = (await (await fetch("gmail/Code.gs",{cache:"no-cache"})).text()).replace(/^var BANCO = '[^']*';/m, `var BANCO = '${BANK()==="Banco de Chile" ? "Banco de Chile" : "BancoEstado"}';`).replace(/^var CLAVE = '[^']*';/m, `var CLAVE = '${gKey(true)}';`);
+    await navigator.clipboard.writeText(code); renderKey();
     $("gmCopy").textContent = "Código copiado ✓";
   }catch(e){ $("gmCopy").textContent = "No pude copiar: usa «Ver código»"; }
   setTimeout(()=>{ $("gmCopy").textContent = "Copiar código del script"; }, 3000);
+};
+function renderKey(){ const k = gKey(); $("gmKey").value = k; $("gmKey").placeholder = k ? "" : "Se crea al tocar «Copiar código del script»"; $("gmKeyCopy").disabled = !k; }
+$("gmKeyShow").onclick = ()=>{ const t = $("gmKey").type==="password"; $("gmKey").type = t ? "text" : "password"; $("gmKeyShow").textContent = t ? "Ocultar" : "Mostrar"; };
+$("gmKeyCopy").onclick = async ()=>{ try{ await navigator.clipboard.writeText(gKey()); $("gmKeyState").textContent = "Clave copiada. No la compartas con nadie."; }catch(e){ $("gmKeyState").textContent = "No pude copiar: toca Mostrar y cópiala a mano."; } };
+$("gmKeySave").onclick = ()=>{
+  const v = $("gmKey").value.replace(/[\s'"\u200B-\u200D\uFEFF]/g,"");
+  if (!/^[A-Za-z0-9]{12,64}$/.test(v)){ $("gmKeyState").textContent = "Esa clave no se ve completa. Cópiala de nuevo."; return; }
+  if (v!==gKey() && LS.get("gmailKey") && !$("gmKeySave").dataset.armed){ $("gmKeySave").dataset.armed = "1"; $("gmKeySave").textContent = "¿Reemplazar? Toca de nuevo"; return; }
+  delete $("gmKeySave").dataset.armed; $("gmKeySave").textContent = "Guardar clave pegada";
+  LS.set("gmailKey", v); renderKey(); $("gmKeyState").textContent = "Clave guardada."; if (LS.get("gmailUrl")) syncGmail(true);
 };
 $("gConnect").onclick = async ()=>{
   if (LS.get("gmailMode")==="oauth"){
@@ -2247,18 +2286,20 @@ async function syncGmail(manual, full){
     if (oauth){ try{ data = {ok:true, items: await readGmailOAuth(since)}; }catch(e){ if (e && e.auth){ renderGmail(); throw {msg:"La conexión con Google venció. Toca «Revisar correo» para seguir."}; } throw e; } }
     else {
     let res;
-    try { res = await fetch(u + (u.includes("?")?"&":"?") + "since=" + since, {redirect:"follow"}); }
+    let call;
+    try { call = await gmCall(u, {accion:"leer", since}, "since=" + since); res = call.res; }
     catch(ne){ throw {msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
-    const body = await res.text();
-    try { data = JSON.parse(body); }
+    const body = call.json ? call.body : await res.text();
+    try { data = call.json || JSON.parse(body); }
     catch(pe){
       if (/accounts\.google|ServiceLogin|Iniciar sesi|Sign in/i.test(body)) throw {msg:"Google pide iniciar sesión para abrir el script: cambia el acceso a «Cualquier usuario» en Implementar → Gestionar implementaciones."};
       const em = body.replace(/<[^>]+>/g," ").match(/(?:Error|Excepci[oó]n|Exception)[^\n]{0,160}/i);
       throw {msg:"El script respondió con un error: " + (em ? em[0].replace(/\s+/g," ").trim() : `código ${res.status}`) + ". Mándale una captura a Claude."};
     }
+    if (data.error==="clave"){ LS.set("gmailScriptV", data.v||7); throw {msg: keyMsg()}; }
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
     }
-    if (!oauth){ LS.set("gmailScriptV", data.v||1); try{ renderVer(); }catch(e){} }
+    if (!oauth){ LS.set("gmailScriptV", data.v||1); LS.set("gmailNoKey", !data.clave); try{ renderVer(); }catch(e){} }
     const seen = new Set(LS.get("gmailSeen")||[]), trasp = new Set(LS.get("gmailTrasp")||[]);
     const all = (data.items||[]).filter(x=>x && x.id);
     // si un aviso que antes llegó como traspaso ahora llega como gasto (p. ej. plata a Copec Pay para bencina), se vuelve a considerar

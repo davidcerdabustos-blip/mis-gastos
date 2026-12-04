@@ -1,11 +1,28 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
-var VERSION_SCRIPT = 6; // la app muestra este número junto a «Copiar código del script»
+var VERSION_SCRIPT = 7; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:dinero} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
 
 var RESPALDO = 'Mis Gastos - respaldo.json';
+
+// Clave secreta: la app la pone sola al tocar «Copiar código del script». Con clave, quien tenga solo el enlace /exec no puede ver tus gastos ni tu respaldo.
+// Si la dejas vacía ('') el script funciona igual que antes, sin protección.
+var CLAVE = '';
+
+function claveOk_(k) {
+  if (!CLAVE) return true;
+  k = String(k || '');
+  if (k.length !== CLAVE.length) return false;
+  var dif = 0;
+  for (var i = 0; i < k.length; i++) dif |= k.charCodeAt(i) ^ CLAVE.charCodeAt(i);
+  return dif === 0;
+}
+
+function sinClave_() {
+  return json_({ ok: false, error: 'clave', v: VERSION_SCRIPT });
+}
 
 function configurar() {
   DriveApp.getRootFolder(); // pide el permiso de Google Drive para guardar el respaldo diario de la app
@@ -19,16 +36,29 @@ function probar() {
   items.slice(0, 5).forEach(function (x) { Logger.log(JSON.stringify(x)); });
 }
 
-// Respaldo de la app en tu Google Drive: la app lo envía una vez al día y lo puede recuperar si se borran sus datos.
+// La app habla con el script por POST, con la clave dentro del mensaje (así la clave no queda en ningún enlace).
+// accion 'leer': avisos del correo · accion 'respaldo': traer el respaldo · sin accion: guardar el respaldo diario en tu Google Drive.
 function doPost(e) {
   try {
     var body = e.postData.contents, d = JSON.parse(body);
-    if (!d || d.app !== 'mis-gastos') return json_({ ok: false, error: 'no es un respaldo' });
+    if (!d || !claveOk_(d.k)) return sinClave_();
+    if (d.accion === 'leer') return json_({ ok: true, v: VERSION_SCRIPT, clave: !!CLAVE, items: leer_(Number(d.since || 0)) });
+    if (d.accion === 'respaldo') return respaldo_();
+    if (d.app !== 'mis-gastos') return json_({ ok: false, error: 'no es un respaldo' });
+    delete d.k;
+    body = JSON.stringify(d);
     var it = DriveApp.getFilesByName(RESPALDO);
     if (it.hasNext()) { var f = it.next(); guardar_('Mis Gastos - respaldo anterior.json', f.getBlob().getDataAsString()); f.setContent(body); }
     else DriveApp.createFile(RESPALDO, body, 'application/json');
     return json_({ ok: true });
   } catch (err) { return json_({ ok: false, error: String(err) }); }
+}
+
+function respaldo_() {
+  var it = DriveApp.getFilesByName(RESPALDO);
+  if (!it.hasNext()) return json_({ ok: true, backup: null });
+  var f = it.next();
+  return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
 }
 
 function guardar_(name, content) {
@@ -37,14 +67,10 @@ function guardar_(name, content) {
 }
 
 function doGet(e) {
-  if (e && e.parameter && e.parameter.respaldo) {
-    var it = DriveApp.getFilesByName(RESPALDO);
-    if (!it.hasNext()) return json_({ ok: true, backup: null });
-    var f = it.next();
-    return json_({ ok: true, saved: f.getLastUpdated().toISOString(), backup: JSON.parse(f.getBlob().getDataAsString()) });
-  }
-  var since = Number((e && e.parameter && e.parameter.since) || 0);
-  return json_({ ok: true, v: VERSION_SCRIPT, items: leer_(since) });
+  var p = (e && e.parameter) || {};
+  if (!claveOk_(p.k)) return sinClave_(); // con clave puesta, abrir el enlace solo no muestra nada
+  if (p.respaldo) return respaldo_();
+  return json_({ ok: true, v: VERSION_SCRIPT, clave: !!CLAVE, items: leer_(Number(p.since || 0)) });
 }
 
 function json_(o) {
