@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mis Gastos</title>
 <meta name="description" content="Control de gastos y presupuesto mensual en pesos chilenos.">
-<meta name="theme-color" content="#0B7A62">
+<meta name="theme-color" content="#1F3B8C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -15,25 +15,28 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap">
 <style>
 /* Layout: una columna tipo app móvil; resumen del mes arriba, categorías y movimientos abajo, barra de pestañas fija y botón flotante para anotar. */
 :root{
-  --bg:#F3F6F5; --surface:#FFFFFF; --sunk:#E7EDEB; --fg:#14211D; --muted:#5D6E69; --line:#D6E0DD;
-  --accent:#0B7A62; --accent-ink:#FFFFFF; --accent-soft:#D5EEE6;
-  --warn:#B7791F; --warn-soft:#F8EBD3; --bad:#C2412D; --bad-soft:#F7DDD7;
-  --display:"Bricolage Grotesque", "Manrope", system-ui, sans-serif;
+  --bg:#F2F4F9; --surface:#FFFFFF; --sunk:#E6EAF3; --fg:#16213A; --muted:#5E6A82; --line:#D9DFEC;
+  --accent:#1F3B8C; --accent-ink:#FFFFFF; --accent-soft:#DFE6F7;
+  --warn:#B27A12; --warn-soft:#F8EBD3; --bad:#C23B3B; --bad-soft:#F7DDD7;
+  --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
+  --display:"Fraunces", Georgia, serif;
   --body:"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --shadow:0 6px 24px rgba(20,33,29,.10);
+  --shadow:0 8px 26px rgba(31,59,140,.14);
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0E1714; --surface:#16221E; --sunk:#1E2D28; --fg:#E6EFEC; --muted:#93A6A0; --line:#2A3B35;
-  --accent:#34C29B; --accent-ink:#06221A; --accent-soft:#163B31;
+  --bg:#0D1424; --surface:#151E33; --sunk:#1D2842; --fg:#E6ECF8; --muted:#94A1BC; --line:#27324D;
+  --accent:#8AA8FF; --accent-ink:#0A1430; --accent-soft:#1B2A52;
+  --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
   --warn:#E3A948; --warn-soft:#3A2E17; --bad:#F07560; --bad-soft:#3D1F19;
   --shadow:0 6px 24px rgba(0,0,0,.45); color-scheme:dark;}}
 :root[data-theme="dark"]{
-  --bg:#0E1714; --surface:#16221E; --sunk:#1E2D28; --fg:#E6EFEC; --muted:#93A6A0; --line:#2A3B35;
-  --accent:#34C29B; --accent-ink:#06221A; --accent-soft:#163B31;
+  --bg:#0D1424; --surface:#151E33; --sunk:#1D2842; --fg:#E6ECF8; --muted:#94A1BC; --line:#27324D;
+  --accent:#8AA8FF; --accent-ink:#0A1430; --accent-soft:#1B2A52;
+  --hero:linear-gradient(160deg,#1F3B8C 0%,#2D56C4 100%); --hero-bar:#F4C95D;
   --warn:#E3A948; --warn-soft:#3A2E17; --bad:#F07560; --bad-soft:#3D1F19;
   --shadow:0 6px 24px rgba(0,0,0,.45); color-scheme:dark;}
 
@@ -60,7 +63,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .monthnav span{min-width:104px;text-align:center;font-weight:700;font-size:.92rem;text-transform:capitalize}
 
 /* Resumen */
-.hero{background:var(--accent);color:var(--accent-ink);border-radius:22px;padding:20px 20px 18px;display:grid;gap:14px}
+.hero{background:var(--hero);color:#FFFFFF;border-radius:22px;padding:20px 20px 18px;display:grid;gap:14px;position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.08);pointer-events:none}
+.hero .meter i{background:var(--hero-bar)}
 .hero .label{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;opacity:.85;font-weight:600}
 .hero .big{font-family:var(--display);font-weight:700;font-size:clamp(2.1rem,9vw,2.8rem);line-height:1;letter-spacing:-.02em}
 .hero .sub{font-size:.9rem;opacity:.9}
@@ -189,7 +194,7 @@ button.pay[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 1p
 .tabs button{border:0;background:transparent;padding:10px;border-radius:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.8rem}
 .tabs button svg{width:22px;height:22px}
 .tabs button[aria-selected="true"]{color:var(--accent);background:var(--accent-soft)}
-.fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:var(--fg);color:var(--bg);padding:15px 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px}
+.fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:#1F3B8C;color:#FFFFFF;padding:15px 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px}
 @media (min-width:600px){.fab{right:calc(50% - 280px + 18px)}}
 
 /* Importar cartola */
@@ -421,7 +426,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     </div>
     <p class="hint" id="goalHint">En la pestaña Mes verás cada día cuánto puedes gastar para cumplirla. Necesita tu sueldo anotado arriba.</p>
 
-    <h2>Presupuesto de <span id="budMonth"></span> <small>cambia de mes arriba</small></h2>
+    <h2><span>Presupuesto de <span id="budMonth"></span></span> <small>cambia de mes arriba</small></h2>
     <p class="hint" style="margin:-4px 0 8px">Cada mes tiene su propio presupuesto. Un mes nuevo parte con el del mes anterior; lo que cambies aquí vale para este mes y los siguientes, no para los anteriores.</p>
     <div class="panel" id="budgetRows"></div>
     <form class="addcat" id="addCatForm">
@@ -1433,7 +1438,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 74;
+const APP_VER = 75;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2172,7 +2177,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 74, SCRIPT_V = 6; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = 75, SCRIPT_V = 6; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 function renderVer(){
   const pv = LS.get("gmailScriptV"), u = LS.get("gmailUrl");
   $("gmVer").textContent = `Código para pegar: versión ${SCRIPT_V}.` + (u && pv ? ` Tu script publicado: versión ${pv}${pv>=SCRIPT_V ? " (al día)." : " (antigua: pega el código de nuevo y publica una Nueva versión)."}` : "") + ` App: versión ${APP_V}.`;
