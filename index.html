@@ -1288,14 +1288,39 @@ async function extractText(file){
     };
     const doc = await Promise.race([task.promise, pwFail]);
     if (typed){ if (typed.save) LS.set("pdfpw", typed.value); else localStorage.removeItem("gastos:pdfpw"); }
-    const out = [];
+    const out = [], plain = [];
+    let cols = null; // columnas de la tabla de movimientos (se sacan de la fila de títulos)
     for (let i=1;i<=doc.numPages;i++){
       const tc = await (await doc.getPage(i)).getTextContent();
       const rows = [];
-      tc.items.forEach(it=>{ if(!it.str || !it.str.trim()) return; const y=Math.round(it.transform[5]); let row=rows.find(r=>Math.abs(r.y-y)<=3); if(!row){row={y,parts:[]};rows.push(row);} row.parts.push([it.transform[4],it.str.trim()]); });
-      rows.sort((a,b)=>b.y-a.y).forEach(r=>out.push(r.parts.sort((a,b)=>a[0]-b[0]).map(p=>p[1]).join("  ")));
+      tc.items.forEach(it=>{ if(!it.str || !it.str.trim()) return; const y=Math.round(it.transform[5]); let row=rows.find(r=>Math.abs(r.y-y)<=3); if(!row){row={y,parts:[]};rows.push(row);} row.parts.push([it.transform[4],it.str.trim(),it.width||0]); });
+      rows.sort((a,b)=>b.y-a.y);
+      let last = null;
+      for (const r of rows){
+        const parts = r.parts.sort((a,b)=>a[0]-b[0]);
+        const txt = parts.map(p=>p[1]).join("  "); plain.push(txt);
+        // fila de títulos: «Fecha … Cargos/Abonos/Monto». Desde ahí cada dato va a la columna que tiene encima,
+        // así una celda vacía (por ejemplo sin abono) no corre los montos a otra columna.
+        if (/fecha/i.test(txt) && /cargo|abono|monto|d[eé]bito|cr[eé]dito/i.test(txt) && !DATE_RE.test(normMonths(txt)) && parts.length>=3){
+          cols = parts.map(p=>({name:p[1], c:p[0]+p[2]/2})); last = null;
+          out.push(cols.map(c=>c.name).join(";")); continue;
+        }
+        if (!cols){ out.push(txt); continue; }
+        const cells = cols.map(()=>[]);
+        parts.forEach(p=>{ const c = p[0]+p[2]/2; let k = 0; cols.forEach((col,j)=>{ if (Math.abs(col.c-c) < Math.abs(cols[k].c-c)) k = j; }); cells[k].push(p[1]); });
+        const hasDate = DATE_RE.test(normMonths(txt)) || ISO_RE.test(txt);
+        const di = cols.findIndex(c=>/descrip|detalle|glosa|comercio|movimiento|concepto/i.test(c.name));
+        // detalle cortado en dos líneas: la segunda línea (solo texto en la columna del detalle) se une a la anterior
+        if (!hasDate && last && di>=0 && cells.every((c,j)=>j===di || !c.length) && cells[di].length && last.y - r.y < 22){
+          last.cells[di].push(...cells[di]); last.y = r.y; continue;
+        }
+        if (!hasDate){ out.push(txt); last = null; continue; }
+        last = {cells, y:r.y}; out.push(last);
+      }
     }
-    return out.join("\n");
+    const table = out.map(l=>typeof l==="string" ? l : l.cells.map(c=>c.join(" ").replace(/;/g,",")).join(";")).join("\n");
+    // si la lectura por columnas no encuentra gastos, se usa el texto tal cual (como antes)
+    return heuristicParse(table, impPay).length ? table : plain.join("\n");
   }
   if (/\.(xlsx|xls|ods)$/.test(name) || /sheet|excel/.test(file.type)){
     await loadScript(XLSX_URL);
@@ -1315,6 +1340,9 @@ function parseCLP(s){
   if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g,"").replace(",","."); else t = t.replace(/[.,]/g,"");
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
+// «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
+const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
+function normMonths(t){ return String(t).replace(/\b(\d{1,2})([\/\-.])(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
 const ISO_RE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 function toISO(str){
@@ -1328,7 +1356,7 @@ function toISO(str){
 }
 const SKIP_RE = /TEF A CUENTA\b|CANCELACION DEP|ABONO|DEPOSITO|DEP[OÓ]SITO|SUELDO|REMUNERACION|TRANSFERENCIA RECIBIDA|TRASPASO|TRASP\.? A CTA|PAGO RECIBIDO|SALDO|TOTAL|CUPO|INTERES(ES)? GANADO/i;
 function heuristicParse(text, pay){
-  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  const lines = normMonths(text).split(/\r?\n/).filter(l=>l.trim());
   const split = l => l.includes(";") ? l.split(";") : l.includes("\t") ? l.split("\t") : l.split(/\s{2,}/);
   let H = null, anyNeg = false;
   const rows = [];
