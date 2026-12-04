@@ -1341,8 +1341,9 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
+const APP_VER = 73;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
-function normMonths(t){ return String(t).replace(/\b(\d{1,2})([\/\-.])(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
+function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
 const ISO_RE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
 function toISO(str){
@@ -1531,7 +1532,11 @@ async function runImport(getText){
       }
     } else note = key ? "Sin internet: clasifiqué con reglas básicas." : "";
     if (!rows || !rows.length) { const h = heuristicParse(text, impPay); if (h.length || !rows) rows = h; }
-    if (!rows.length) throw {user:"No encontré gastos en este archivo. Revisa que sea la cartola de movimientos o pega el texto."};
+    if (!rows.length){
+      // se deja el texto leído a la vista, para poder revisarlo o copiarlo
+      $("impText").value = text; $("impPaste").open = true;
+      throw {user:`No encontré gastos en este archivo (versión ${APP_VER}). Abajo quedó el texto que leí de la cartola.`};
+    }
     // duplicados
     const months = [...new Set(rows.map(r=>mkey(r.date)))];
     const existing = {};
