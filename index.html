@@ -283,6 +283,19 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .actions{display:flex;gap:10px}
 .actions .btn{flex:1;padding:14px}
 .err{color:var(--bad);font-size:.85rem;min-height:1.1em;margin:-6px 0 0}
+/* Dividir un gasto en partes */
+.spparts{display:grid;gap:10px}
+.sppart{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--sunk)}
+.sppart input,.sppart select{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:10px;padding:11px 10px;font:inherit;width:100%;min-width:0}
+.sppart .spamt{font-weight:700;font-variant-numeric:tabular-nums}
+.sppart .spnote{grid-column:1 / -1}
+.sppart .x{width:40px;height:40px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:1rem}
+.sppart .x:disabled{opacity:.3}
+.spleft{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 14px;border-radius:14px;font-weight:700;font-size:.92rem;background:var(--sunk)}
+.spleft.ok{background:var(--accent-soft);color:var(--accent)}
+.spleft.bad{background:var(--bad-soft);color:var(--bad)}
+.spmore{display:flex;gap:10px;flex-wrap:wrap}
+.spmore .btn{flex:1;padding:11px}
 .settings{display:grid;gap:10px}
 .settings .row2{display:flex;gap:8px;flex-wrap:wrap}
 .settings input[type=password],.settings input[type=text]{flex:1;min-width:0;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit}
@@ -644,6 +657,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <div class="field"><label for="fNote">Detalle</label><input id="fNote" maxlength="60" placeholder="Ej: Líder, bencina…"></div>
       <div class="field"><label for="fDate">Fecha</label><input id="fDate" type="date"></div>
     </div>
+    <button type="button" class="btn ghost" id="fSplit" hidden>Dividir en varios gastos</button>
     <p class="err" id="fErr"></p>
     <div class="actions">
       <button type="button" class="btn danger" id="fDel" hidden>Eliminar</button>
@@ -651,6 +665,26 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
       <button type="submit" class="btn" id="fSave">Guardar</button>
     </div>
   </form>
+</div>
+
+<div class="scrim" id="spScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="spTitle">
+    <div class="grab"></div>
+    <h3 id="spTitle">Dividir gasto</h3>
+    <p class="hint" id="spInfo" style="margin:-6px 0 0"></p>
+    <div class="spparts" id="spParts"></div>
+    <button type="button" class="btn ghost" id="spAdd">+ Agregar otra parte</button>
+    <div class="spleft" id="spLeft" role="status" aria-live="polite"></div>
+    <div class="spmore" id="spMore" hidden>
+      <button type="button" class="btn ghost" id="spUndo">Quitar división</button>
+      <button type="button" class="btn danger" id="spDel">Eliminar gasto</button>
+    </div>
+    <p class="err" id="spErr"></p>
+    <div class="actions">
+      <button type="button" class="btn ghost" id="spCancel">Cancelar</button>
+      <button type="button" class="btn" id="spSave">Guardar división</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1086,7 +1120,7 @@ function itemRow(x, withDate){
     ? el("span",{class:"ic"}, el("b",{}, String(d.getDate())), MONTHS[d.getMonth()].slice(0,3))
     : el("span",{class:"ic",style:`background:${c.color}22;color:${c.color}`}, initials(c.name));
   return el("button",{class:"item",type:"button",onclick:()=>openSheet(x)}, ic,
-    el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, [withDate ? "" : (x.note ? c.name : ""), payName(x.pay||"debito"), SRC_TAG[x.src]||"", counts(x) ? "" : "se paga con la tarjeta"].filter(Boolean).join(" · "))),
+    el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, [withDate ? "" : (x.note ? c.name : ""), payName(x.pay||"debito"), SRC_TAG[x.src]||"", x.split ? "parte de "+fmt(x.split.total) : "", counts(x) ? "" : "se paga con la tarjeta"].filter(Boolean).join(" · "))),
     el("span",{class:"v num", style: counts(x) ? "" : "opacity:.55"}, fmt(x.amount)));
 }
 // Pagos fijos y cuotas del mes, con su estado: paid (ya está en gastos) | due (por pagar)
@@ -1247,7 +1281,9 @@ $("prevM").onclick = ()=>shiftMonth(-1); $("nextM").onclick = ()=>shiftMonth(1);
 // ---------- hoja de gasto ----------
 let editing = null, selCat = null, selPay = "debito";
 function openSheet(item){
+  if (item && item.split) return openSplit(item);
   editing = item || null;
+  $("fSplit").hidden = !item || isFixSrc(item) || !(item.amount>1);
   $("sheetTitle").textContent = item ? "Editar gasto" : "Anotar gasto";
   $("fAmount").value = item ? dotted(item.amount) : "";
   $("fNote").value = item ? (item.note||"") : "";
@@ -1290,7 +1326,7 @@ function applyFixed(){
       const date = `${k}-${pad(Math.min(f.day||1,last))}`, tag = f.id+"@"+k;
       if (date<=today && !gone.has(tag)){
         const list = loadMonthLocal(k);
-        const twin = list.find(x=>x.fixId!==tag && x.amount===f.amount && Math.abs(dayDiff(x.date, date))<=3);
+        const twin = merged(list).find(x=>x.fixId!==tag && x.amount===f.amount && Math.abs(dayDiff(x.date, date))<=3);
         const mine = list.find(x=>x.fixId===tag);
         if (twin && mine){ list.splice(list.indexOf(mine),1); saveMonth(k, list); if (k===viewMonth) items = list; LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), tag].slice(-500)); touched = true; }
         else if (!mine && !twin){ list.push({id:uid(), amount:f.amount, cat:f.cat, pay:f.pay||"debito", note:f.name, date, ts:Date.now()+i, src:"fijo", fixId:tag}); saveMonth(k, list); if (k===viewMonth) items = list; touched = true; }
@@ -1336,6 +1372,95 @@ $("fDel").onclick = ()=>{
   const key = mkey(editing.date); const l = removeFrom(key, editing.id);
   if (key===viewMonth) items = l; closeSheet(); render();
 };
+
+// ---------- dividir un gasto (p. ej. una transferencia que pagó varias cosas) ----------
+// Las partes reemplazan al gasto original en la lista del mes; cada parte guarda en split.orig el gasto original
+// (con su gid / linkGid), para poder deshacer y para que el correo y la cartola no lo vuelvan a agregar.
+function merged(list){ // vista del mes con cada división juntada otra vez en su gasto original (para buscar repetidos)
+  const out = [], seen = new Set();
+  list.forEach(x=>{ if (!x.split){ out.push(x); return; } if (seen.has(x.split.g)) return; seen.add(x.split.g); out.push({...x.split.orig, _g:x.split.g}); });
+  return out;
+}
+let sp = null;
+function openSplit(item){
+  const g = item.split ? item.split.g : uid(), orig = item.split ? {...item.split.orig} : (({split, ...o})=>o)(item);
+  let parts;
+  if (item.split){
+    parts = loadMonthLocal(mkey(item.date)).filter(x=>x.split && x.split.g===g).sort((a,b)=>(a.ts||0)-(b.ts||0)).map(x=>({amount:x.amount, cat:x.cat, note:x.note||"", touched:true}));
+  } else parts = [{amount:orig.amount, cat:orig.cat, note:orig.note||"", touched:false}, {amount:0, cat:"", note:"", touched:false}];
+  sp = {g, orig, parts, existing: !!item.split};
+  $("spTitle").textContent = sp.existing ? "Gasto dividido" : "Dividir gasto";
+  $("spInfo").textContent = `${orig.note || catById(orig.cat).name} · ${fmtDate(orig.date)} · total ${fmt(orig.amount)}. Reparte el monto entre las categorías que correspondan.`;
+  $("spMore").hidden = !sp.existing; $("spDel").textContent = "Eliminar gasto"; delete $("spDel").dataset.armed;
+  $("spErr").textContent = "";
+  renderSplit();
+  $("spScrim").hidden = false;
+  setTimeout(()=>{ const i = $("spParts").querySelectorAll(".spamt")[sp.existing ? 0 : 1]; if (i) i.focus(); }, 80);
+}
+function closeSplit(){ $("spScrim").hidden = true; sp = null; }
+function splitBalance(){ // la primera parte se ajusta sola con lo que falta, hasta que la cambies tú
+  const p0 = sp.parts[0]; if (p0.touched) return;
+  p0.amount = Math.max(0, sp.orig.amount - sp.parts.slice(1).reduce((s,p)=>s+(p.amount||0),0));
+  const i = $("spParts").querySelector(".spamt"); if (i && document.activeElement!==i) i.value = p0.amount ? dotted(p0.amount) : "";
+}
+function splitLeft(){
+  const sum = sp.parts.reduce((s,p)=>s+(p.amount||0),0), diff = sp.orig.amount - sum, box = $("spLeft");
+  box.className = "spleft" + (diff===0 ? " ok" : diff<0 ? " bad" : "");
+  box.replaceChildren(el("span",{}, diff===0 ? "✓ Cuadra con el total" : diff>0 ? "Falta repartir" : "Te pasaste por"), el("b",{class:"num"}, diff===0 ? fmt(sum) : fmt(Math.abs(diff))));
+  $("spSave").disabled = diff!==0;
+}
+function renderSplit(){
+  const box = $("spParts"), opts = () => [el("option",{value:""},"Categoría…"), ...config.cats.map(c=>el("option",{value:c.id}, c.name))];
+  box.replaceChildren(...sp.parts.map((p,i)=>{
+    const amt = el("input",{class:"spamt", inputmode:"numeric", autocomplete:"off", placeholder:"$ monto", "aria-label":`Monto parte ${i+1}`});
+    amt.value = p.amount ? dotted(p.amount) : "";
+    amt.addEventListener("input",()=>{ amt.value = dotted(digits(amt.value)); p.amount = digits(amt.value); if (i===0) p.touched = true; $("spErr").textContent = ""; splitBalance(); splitLeft(); });
+    const cat = el("select",{"aria-label":`Categoría parte ${i+1}`}, ...opts()); cat.value = p.cat || "";
+    cat.addEventListener("change",()=>{ p.cat = cat.value; $("spErr").textContent = ""; });
+    const note = el("input",{class:"spnote", maxlength:"60", placeholder:"Detalle (ej: arriendo, luz, almuerzo)", "aria-label":`Detalle parte ${i+1}`}); note.value = p.note;
+    note.addEventListener("input",()=>{ p.note = note.value; });
+    const x = el("button",{type:"button", class:"x", "aria-label":`Quitar parte ${i+1}`, onclick:()=>{ sp.parts.splice(i,1); if (i===0 && sp.parts[0]) sp.parts[0].touched = false; renderSplit(); }}, "✕");
+    if (sp.parts.length<=2) x.disabled = true;
+    return el("div",{class:"sppart"}, amt, cat, x, note);
+  }));
+  splitBalance(); splitLeft();
+}
+$("spAdd").onclick = ()=>{
+  const left = sp.orig.amount - sp.parts.reduce((s,p)=>s+(p.amount||0),0);
+  sp.parts.push({amount: left>0 ? left : 0, cat:"", note:""}); renderSplit();
+  const a = $("spParts").querySelectorAll(".spamt"); a[a.length-1].focus();
+};
+$("spCancel").onclick = closeSplit;
+$("spScrim").addEventListener("click",e=>{ if (e.target===$("spScrim")) closeSplit(); });
+document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("spScrim").hidden) closeSplit(); });
+async function splitWrite(fn){ // fn(lista sin el gasto original ni sus partes) -> lista nueva
+  const key = mkey(sp.orig.date), g = sp.g, oid = sp.orig.id;
+  const list = fn((await loadMonth(key)).filter(x=>!(x.split && x.split.g===g) && x.id!==oid));
+  saveMonth(key, list); if (key===viewMonth) items = list;
+  closeSplit(); render();
+}
+$("spSave").onclick = async ()=>{
+  const ps = sp.parts.filter(p=>p.amount>0 || p.cat || p.note.trim());
+  if (ps.some(p=>!(p.amount>0))){ $("spErr").textContent = "Cada parte necesita un monto (o quítala con ✕)."; return; }
+  if (ps.some(p=>!p.cat)){ $("spErr").textContent = "Elige la categoría de cada parte."; return; }
+  if (ps.length<2){ $("spErr").textContent = "Agrega al menos dos partes."; return; }
+  if (ps.reduce((s,p)=>s+p.amount,0)!==sp.orig.amount){ splitLeft(); return; }
+  const o = sp.orig, g = sp.g, n = ps.length, base = o.ts || Date.now();
+  await splitWrite(list=>[...list, ...ps.map((p,i)=>{
+    const x = {id:uid()+i, amount:p.amount, cat:p.cat, pay:o.pay||"debito", note:(p.note.trim() || o.note || "").slice(0,60), date:o.date, ts:base+i/10, split:{g, total:o.amount, orig:{...o}}};
+    if (o.src) x.src = o.src;
+    return x;
+  })]);
+  setSync(`Listo: dividí ${fmt(o.amount)} en ${n} gastos.`); setTimeout(()=>setSync(""),5000);
+};
+$("spUndo").onclick = async ()=>{ const o = sp.orig; await splitWrite(list=>[...list, {...o}]); setSync(`Volví a juntar el gasto de ${fmt(o.amount)}.`); setTimeout(()=>setSync(""),5000); };
+$("spDel").onclick = async ()=>{
+  const b = $("spDel");
+  if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "¿Seguro? Se borran todas las partes"; return; }
+  if (sp.orig.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), sp.orig.gid].slice(-500));
+  await splitWrite(list=>list);
+};
+$("fSplit").onclick = ()=>{ const it = editing; if (!it) return; closeSheet(); openSplit(it); };
 
 
 // ---------- importar cartola ----------
@@ -1469,7 +1594,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 77;
+const APP_VER = 78;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -1679,13 +1804,13 @@ async function runImport(getText){
     rows.forEach(r=>{
       r.suggested = r.cat;
       if (/PAGO DE CREDITO|CUOTA \d+ DE \d+/i.test(r.desc) && catIds().includes("deudas")) r.cat = r.suggested = "deudas";
-      const list = existing[mkey(r.date)], rw = new Set(words(r.desc));
+      const list = merged(existing[mkey(r.date)]), rw = new Set(words(r.desc));
       // mismo monto hasta 3 días de diferencia (el aviso por correo y la cartola a veces difieren en la fecha)
       let m = list.find(x=>!used.has(x.id) && x.amount===r.amount && Math.abs(dayDiff(x.date, r.date))<=3);
       // gastos fijos y cuotas que la app anota sola: mismo nombre en el mes (el monto puede variar)
       if (!m) m = list.find(x=>!used.has(x.id) && (x.src==="fijo" || x.src==="deuda") && (x.src==="deuda" ? /PAGO DE CREDITO|CUOTA \d+ DE/i.test(r.desc) : words(x.note).some(w=>rw.has(w))));
       if (m) used.add(m.id);
-      if (m && (m.src==="gmail" || m.src==="cartola") && r.desc && (/notificaci|bancoestado|compra con tarjeta|^aviso/i.test(m.note||"") || (m.src==="cartola" && String(r.desc).toUpperCase().includes(String(m.note||"").toUpperCase()) && r.desc.length>(m.note||"").length))){
+      if (m && !m._g && (m.src==="gmail" || m.src==="cartola") && r.desc && (/notificaci|bancoestado|compra con tarjeta|^aviso/i.test(m.note||"") || (m.src==="cartola" && String(r.desc).toUpperCase().includes(String(m.note||"").toUpperCase()) && r.desc.length>(m.note||"").length))){
         r.fixNote = {id:m.id, month:mkey(m.date), note:r.desc, cat: keywordCat(r.desc)};
       }
       r.dup = !!m;
@@ -2209,7 +2334,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 76, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = 78, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 // Clave secreta del script de Gmail: la app la crea una vez y la mete en el código que se copia (var CLAVE).
 function gKey(make){
   let k = LS.get("gmailKey");
@@ -2335,7 +2460,7 @@ async function syncGmail(manual, full){
       if (x.kind==="pagotc" && cashMode() && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date||"")){ addCardPayment(x.amount, x.date, "gmail", {gid:x.id}); continue; }
       if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) continue;
       const k = mkey(x.date), list = await loadMonth(k), n0 = list.length;
-      const keep = list.filter(y=>y.gid!==x.id); removed += n0-keep.length;
+      const keep = list.filter(y=>y.gid!==x.id && !(y.split && y.split.orig.gid===x.id)); removed += n0-keep.length;
       if (keep.length!==n0){ saveMonth(k, keep); if (k===viewMonth) items = keep; }
     }
     for (const x of all.filter(x=>x.kind==="dap" && x.amount>0 && x.start && x.end)){
@@ -2359,6 +2484,8 @@ async function syncGmail(manual, full){
         seen.add(x.id);
         const desc = (x.merchant || x.subject || "Compra con tarjeta").replace(/\s+/g," ").trim().slice(0,60);
         const usd = x.currency==="USD" && x.original ? ` (USD ${String(x.original).replace(".",",")})` : "";
+        const mg = merged(list);
+        if (mg.some(y=>y._g && y.gid===x.id)) return; // ya está, dividido en partes
         const old = list.find(y=>y.gid===x.id);
         if (old){ // corregir lo que se trajo antes con el formato viejo
           const auto = old.cat===keywordCat(old.note||"");
@@ -2366,10 +2493,10 @@ async function syncGmail(manual, full){
           if (auto) old.cat = keywordCat(desc);
           return;
         }
-        if (list.some(y=>y.date===x.date && y.amount===x.amount)) return;
+        if (mg.some(y=>y.date===x.date && y.amount===x.amount)) return;
         // ya estaba desde la cartola o anotado a mano (la fecha puede diferir unos días): no se repite
-        const twin = list.find(y=>y.src!=="gmail" && !isFixSrc(y) && !y.linkGid && y.amount===x.amount && Math.abs(dayDiff(y.date, x.date))<=3);
-        if (twin){ twin.linkGid = x.id; return; }
+        const twin = mg.find(y=>y.src!=="gmail" && !isFixSrc(y) && !y.linkGid && y.amount===x.amount && Math.abs(dayDiff(y.date, x.date))<=3);
+        if (twin){ if (twin._g) list.forEach(c=>{ if (c.split && c.split.g===twin._g) c.split.orig.linkGid = x.id; }); else twin.linkGid = x.id; return; }
         list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:(desc.slice(0,60-usd.length)+usd), date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
         added++;
       });
@@ -2482,7 +2609,7 @@ function upcomingDebts(){
 const whenTx = n => n===0 ? "hoy" : n===1 ? "mañana" : `en ${n} días`;
 function findDups(list){
   const ok = new Set(LS.get("dupOk")||[]), used = new Set(), out = [];
-  const cand = list.filter(x=>!isFixSrc(x) && x.amount>0);
+  const cand = list.filter(x=>!isFixSrc(x) && !x.split && x.amount>0);
   const sorted = [...cand].sort((a,b)=>a.date.localeCompare(b.date));
   for (const a of sorted){
     if (used.has(a.id)) continue;
