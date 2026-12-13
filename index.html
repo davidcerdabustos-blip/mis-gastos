@@ -304,7 +304,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .seg button{border:0;background:transparent;border-radius:9px;padding:9px 4px;font-weight:700;font-size:.85rem;color:var(--muted)}
 .seg button[aria-checked="true"]{background:var(--surface);color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .ok{color:var(--accent);font-weight:700}
-html.priv :is(#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx){filter:blur(7px);transition:filter .2s}
+html.priv :is(#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx,.rv .big2,.rv .gs,.tip,.cover,.srch){filter:blur(7px);transition:filter .2s}
 .eye{border:1px solid var(--line);background:var(--surface);color:var(--fg);width:36px;height:36px;border-radius:12px;display:grid;place-items:center;margin-left:auto;flex:none}
 #monthLbl{white-space:nowrap}
 .brand small{white-space:nowrap}
@@ -337,6 +337,22 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 .alerts .al b{font-weight:700}
 .alerts .al small{display:block;color:var(--muted);font-size:.78rem}
 .alerts .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+/* v79: resumen del mes, ajustes sugeridos, cubrir excesos, búsqueda en todos los meses */
+.rv .acts,.cover{display:flex;gap:6px;flex-wrap:wrap}
+.rv .rvt{font-size:.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.tip{display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:.84rem;padding:8px 10px;border-radius:12px;background:var(--sunk)}
+.tip .mini{margin:0;flex:none}
+.tip .tb{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex:none}
+#budTips{display:grid;gap:6px;margin:0 0 10px}
+.cover{padding:10px 14px;background:var(--sunk);border-top:1px solid var(--line);font-size:.8rem;color:var(--muted);align-items:center}
+.cover .mini{margin:0}
+.cat .bar{position:relative}
+.cat .bar .td{position:absolute;top:0;bottom:0;width:2px;background:var(--fg);opacity:.35;border-radius:0}
+.srch{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:.84rem}
+.srch summary{cursor:pointer;font-weight:600}
+.srch .rows{display:grid;gap:0;margin-top:6px}
+.srch .srow{display:flex;justify-content:space-between;gap:10px;border:0;border-top:1px solid var(--line);background:transparent;color:inherit;font:inherit;padding:7px 0;text-align:left;width:100%;cursor:pointer}
+.srch .srow.on{color:var(--accent);font-weight:700}
 .goal{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px;display:grid;gap:8px}
 .goal .gh{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
 .goal .gh b{font-weight:700}
@@ -414,6 +430,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button></div>
     <div class="note" id="dapAlert" hidden><span id="dapAlertTx"></span><button id="goPat">Ver</button></div>
     <div class="alerts" id="alertBox" hidden></div>
+    <section class="goal rv" id="reviewBox" hidden aria-label="Resumen del mes anterior"></section>
     <section class="goal" id="goalBox" hidden></section>
     <div class="note" id="setupNote" hidden><span>Aún no defines cuánto quieres gastar por categoría.</span><button id="goBudget">Armar presupuesto</button></div>
     <button class="impcard" id="impCard" type="button"><span class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg></span><span><b>Subir cartola <span id="impBankLbl">BancoEstado</span></b><span>Clasifico tus movimientos de crédito o débito automáticamente</span></span></button>
@@ -434,6 +451,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
     <h2>Movimientos <span class="h2r"><small id="countLbl"></small><button class="linkbtn" id="dlMonth" type="button">⬇ Descargar</button><button class="linkbtn" id="addManual" type="button">+ A mano</button></span></h2>
     <div class="mtools" id="mtools">
       <input type="search" id="mq" placeholder="Buscar comercio o nota" autocomplete="off" aria-label="Buscar movimientos">
+      <div class="srch" id="mqAll" hidden></div>
       <div class="fchips" id="mchips" role="group" aria-label="Filtrar movimientos"></div>
     </div>
     <div id="moves"></div>
@@ -453,6 +471,7 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 
     <h2><span>Presupuesto de <span id="budMonth"></span></span> <small>cambia de mes arriba</small></h2>
     <p class="hint" style="margin:-4px 0 8px">Cada mes tiene su propio presupuesto. Un mes nuevo parte con el del mes anterior; lo que cambies aquí vale para este mes y los siguientes, no para los anteriores.</p>
+    <div id="budTips" hidden></div>
     <div class="panel" id="budgetRows"></div>
     <form class="addcat" id="addCatForm">
       <input id="newCat" placeholder="Nueva categoría, ej: Mascotas" maxlength="28" aria-label="Nueva categoría">
@@ -1019,7 +1038,7 @@ function render(){
   const list = [...config.cats, ...extra].filter(c=>bud(c)>0 || byCat[c.id])
     .sort((a,b)=>(byCat[b.id]||0)-(byCat[a.id]||0) || bud(b)-bud(a));
   const cats = $("cats"); cats.replaceChildren();
-  $("catHint").textContent = budget ? "toca para ver el detalle" : "";
+  $("catHint").textContent = budget ? (isCur ? "la rayita marca el día de hoy" : "toca para ver el detalle") : "";
   const fxm = fixedForMonth(viewMonth);
   const prevK = shiftKey(viewMonth,-1), prevItems = loadMonthLocal(prevK);
   if (!list.length){
@@ -1039,7 +1058,7 @@ function render(){
         el("div",{class:"name",style:"gap:8px;flex:none"},
           el("div",{class:"amt num"}, fmt(s), b ? el("small",{},`de ${fmt(b)}`) : el("small",{},`${its.length} ${its.length===1?"gasto":"gastos"}`)),
           svgChev())));
-    if (b) box.append(el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100,r*100)}%;background:${r>1?"var(--bad)":color}`})));
+    if (b) box.append(el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100,r*100)}%;background:${r>1?"var(--bad)":color}`}), isCur ? el("span",{class:"td",style:`left:${dayNow/daysIn*100}%`,"aria-hidden":"true"}) : null));
     if (open){
       const d = el("div",{class:"catd"});
       due.forEach(f=> d.append(fixRow(f, true)));
@@ -1051,6 +1070,7 @@ function render(){
       d.append(el("div",{class:"foot num"},
         el("span",{}, "Mes pasado ", el("b",{}, fmt(prev)), prev||s ? ` (${diff>0?"+":diff<0?"−":""}${fmt(Math.abs(diff))})` : ""),
         dueT ? el("span",{}, "Falta pagar ", el("b",{}, fmt(dueT))) : b ? el("span",{}, s<=b ? "Te queda " : "Te pasaste ", el("b",{}, fmt(Math.abs(b-s)))) : null));
+      try{ coverRows(c, s, b, byCat).forEach(r=>d.append(r)); }catch(e){}
       box.append(d);
     }
     cats.append(box);
@@ -1067,10 +1087,10 @@ function render(){
       el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, !its.length ? "sin uso" : off ? "se paga el próximo mes" : (spent?Math.round(tot/spent*100):0)+"% del gasto")));
   });
 
-  try{ renderAlerts(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderCompare(); }catch(e){}
+  try{ renderAlerts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderCompare(); }catch(e){}
 
   // movimientos
-  renderChips();
+  renderChips(); try{ renderSearchAll(); }catch(e){}
   const moves = $("moves"); moves.replaceChildren();
   $("mtools").hidden = !items.length;
   if (!items.length){
@@ -1237,6 +1257,7 @@ function renderBudget(){
     rows.append(el("div",{class:"brow"}, el("div",{class:"nm"}, el("i",{class:"dot",style:`background:${c.color}`}), nameIn), el("div",{class:"money"}, el("span",{},"$"), amtIn), c.locked ? el("span",{class:"x"}) : del));
   });
   renderTotals();
+  try{ renderBudTips(); }catch(e){}
 }
 $("impLinkBtn").onclick = ()=>{ const v = $("impLink").value; if (importFrom(v)) $("impLink").value = ""; else setSync("Eso no parece un enlace de importación: debe contener «#importar=»."); };
 $("bankSel").onchange = ()=>{ config.bank = $("bankSel").value; saveConfig(); renderSettings(); render(); };
@@ -1594,7 +1615,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 78;
+const APP_VER = 79;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2334,7 +2355,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 78, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = 79, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 // Clave secreta del script de Gmail: la app la crea una vez y la mete en el código que se copia (var CLAVE).
 function gKey(make){
   let k = LS.get("gmailKey");
@@ -2762,6 +2783,124 @@ function renderCompare(){
   box.replaceChildren(el("div",{class:"cmp"}, chart, lbls, cap,
     el("div",{class:"cap"}, "Barras: lo gastado cada mes. Línea punteada: tu presupuesto. Toca una barra para ver el detalle."),
     avgS ? el("div",{class:"cap num"}, `Promedio de los otros meses: ${fmt(avgS)}.`) : null, rows));
+}
+
+// --- v79: resumen del mes que terminó, presupuesto realista, cubrir excesos y búsqueda en todos los meses ---
+function catSpent(k){ const o = {}; monthItems(k).filter(counts).forEach(x=>{ o[x.cat]=(o[x.cat]||0)+x.amount; }); return o; }
+function plainCat(c){ return !c.locked && !isAutoCat(c); }
+function roundTo(v, up){ return (up ? Math.ceil(v/5000) : Math.round(v/5000))*5000; }
+// Mira los 3 meses anteriores a k: si una categoría se pasó los 3, sugiere subirla al promedio;
+// si en los 3 sobró más de un 30%, sugiere bajarla (la diferencia queda para ahorrar).
+function budgetTips(k){
+  const ks = [1,2,3].map(i=>shiftKey(k,-i));
+  if (ks.some(m=>!monthItems(m).length)) return [];
+  const sp = ks.map(catSpent), skip = LS.get("tipSkip")||{}, tips = [];
+  config.cats.filter(plainCat).forEach(c=>{
+    const b = bud(c,k); if (!b || skip[`${k}:${c.id}`]) return;
+    const vals = sp.map(o=>o[c.id]||0), bs = ks.map(m=>bud(c,m)), avg = vals.reduce((s,v)=>s+v,0)/3;
+    if (bs.some(x=>!x)) return;
+    if (vals.every((v,i)=>v>bs[i]*1.05)){ const nv = roundTo(avg, true); if (nv>b) tips.push({c, nv, up:true, avg, k}); }
+    else if (vals.every((v,i)=>v<bs[i]*0.7)){ const nv = Math.max(5000, roundTo(avg*1.1, true)); if (nv<b*0.9) tips.push({c, nv, up:false, avg, k}); }
+  });
+  return tips.sort((a,b)=>Math.abs(b.nv-bud(b.c,k))-Math.abs(a.nv-bud(a.c,k))).slice(0,4);
+}
+function tipRow(t){
+  const tx = t.up ? `${t.c.name}: te pasaste los últimos 3 meses (promedio ${fmt(t.avg)} y tienes ${fmt(bud(t.c,t.k))}).`
+                  : `${t.c.name}: te sobró harto los últimos 3 meses (promedio ${fmt(t.avg)} de ${fmt(bud(t.c,t.k))}). Si lo bajas, lo que sobra queda para ahorrar.`;
+  const done = ()=>{ queueConfigSave(); render(); if (!$("viewPres").hidden) renderBudget(); };
+  return el("div",{class:"tip num"}, el("span",{}, tx), el("span",{class:"tb"},
+    el("button",{class:"mini",type:"button",onclick:()=>{ setBud(t.c, t.nv, t.k); done(); }}, `${t.up?"Subir":"Bajar"} a ${fmt(t.nv)}`),
+    el("button",{class:"mini",type:"button","aria-label":`Dejar ${t.c.name} como está`,onclick:()=>{ const s = LS.get("tipSkip")||{}; s[`${t.k}:${t.c.id}`] = 1; LS.set("tipSkip", s); done(); }}, "Dejar así")));
+}
+function renderBudTips(){
+  const box = $("budTips"), tips = viewMonth===mkey(todayISO()) ? budgetTips(viewMonth) : [];
+  box.hidden = !tips.length; if (!tips.length) return;
+  box.replaceChildren(el("p",{class:"hint",style:"margin:0"}, "Ajustes sugeridos según tus últimos 3 meses (un presupuesto realista es más fácil de cumplir):"), ...tips.map(tipRow));
+}
+// Resumen del mes que terminó: se muestra los primeros 10 días del mes siguiente, hasta tocar «Listo».
+function renderReview(){
+  const box = $("reviewBox"), cur = mkey(todayISO()), pk = shiftKey(cur,-1), seen = LS.get("reviewSeen")||{};
+  const show = viewMonth===cur && new Date().getDate()<=10 && !seen[pk] && monthItems(pk).length>0;
+  box.hidden = !show; if (!show) return;
+  const pm = MONTHS[+pk.slice(5)-1], sp = catSpent(pk), spent = Object.values(sp).reduce((s,v)=>s+v,0), b = budTotal(pk), inc = config.income||0;
+  const kids = [el("div",{class:"gh"}, el("b",{}, `Así te fue en ${pm}`), el("button",{class:"linkbtn",type:"button",onclick:()=>{ seen[pk] = Date.now(); LS.set("reviewSeen", seen); renderReview(); }}, "Listo"))];
+  kids.push(el("div",{class:"big2 num",style:b && spent>b ? "color:var(--bad)" : ""}, b ? (spent<=b ? `Te sobraron ${fmt(b-spent)}` : `Te pasaste ${fmt(spent-b)}`) : `Gastaste ${fmt(spent)}`));
+  const lines = [];
+  if (b) lines.push(`Gastaste ${fmt(spent)} de ${fmt(b)} presupuestados.`);
+  const withB = config.cats.filter(c=>plainCat(c) && bud(c,pk)>0);
+  if (withB.length){
+    const ok = withB.filter(c=>(sp[c.id]||0)<=bud(c,pk)).length;
+    lines.push(ok===withB.length ? `Todas tus categorías (${ok}) quedaron dentro del presupuesto ✓` : `${ok} de ${withB.length} categorías quedaron dentro del presupuesto.`);
+    const worst = withB.map(c=>({c, o:(sp[c.id]||0)-bud(c,pk)})).filter(o=>o.o>0).sort((x,y)=>y.o-x.o)[0];
+    if (worst) lines.push(`Donde más te pasaste: ${worst.c.name} (+${fmt(worst.o)}).`);
+  }
+  const top = Object.entries(sp).sort((x,y)=>y[1]-x[1]).slice(0,3).map(([id,v])=>`${catById(id).name} ${fmt(v)}`);
+  if (top.length) lines.push(`Lo que más pesó: ${top.join(" · ")}.`);
+  if (inc){ const sv = inc-spent; lines.push(sv>=0 ? `Te quedaron ${fmt(sv)} de tu sueldo para ahorrar.` : `Gastaste ${fmt(-sv)} más que tu sueldo.`); }
+  lines.forEach(t=>kids.push(el("div",{class:"gs num"}, t)));
+  const tips = budgetTips(cur);
+  if (tips.length){ kids.push(el("div",{class:"rvt"}, "Ajustes sugeridos para este mes")); tips.forEach(t=>kids.push(tipRow(t))); }
+  kids.push(el("div",{class:"acts"}, el("button",{class:"mini",type:"button",onclick:()=>shiftMonth(-1)}, `Ver ${pm} completo`)));
+  box.replaceChildren(...kids);
+}
+// Cubrir un exceso con lo que sobra en otra categoría (solo este mes; los meses siguientes siguen igual)
+var coverOpen = null;
+function moveBud(from, to, amt, k){
+  const k1 = shiftKey(k,1); config.budgets = config.budgets || {};
+  const nb = config.budgets[k1] = config.budgets[k1] || {};
+  for (const c of [from,to]) if (!Object.prototype.hasOwnProperty.call(nb, c.id)) nb[c.id] = bud(c,k1);
+  setBud(from, Math.max(0, bud(from,k)-amt), k); setBud(to, bud(to,k)+amt, k);
+  const mv = config.budMoves = config.budMoves || {}; (mv[k] = mv[k] || []).push({from:from.id, to:to.id, amt, ts:Date.now()});
+}
+function undoMove(m, k){
+  const from = config.cats.find(c=>c.id===m.from), to = config.cats.find(c=>c.id===m.to);
+  if (from) setBud(from, bud(from,k)+m.amt, k); if (to) setBud(to, Math.max(0, bud(to,k)-m.amt), k);
+  config.budMoves[k] = (config.budMoves[k]||[]).filter(z=>z!==m); if (!config.budMoves[k].length) delete config.budMoves[k];
+}
+function coverRows(c, s, b, byCat){
+  const k = viewMonth, out = [], moves = ((config.budMoves||{})[k]||[]);
+  if (!plainCat(c)) return out;
+  moves.filter(m=>m.to===c.id || m.from===c.id).forEach(m=>{
+    const other = catById(m.to===c.id ? m.from : m.to).name;
+    out.push(el("div",{class:"cover num"}, el("span",{style:"flex:1"}, m.to===c.id ? `Cubierto con ${fmt(m.amt)} de ${other}.` : `Prestó ${fmt(m.amt)} a ${other}.`),
+      el("button",{class:"mini",type:"button",onclick:()=>{ undoMove(m,k); queueConfigSave(); render(); }}, "Deshacer")));
+  });
+  if (!(b>0 && s>b) || k<mkey(todayISO())) return out;
+  const over = s-b, fx = fixedForMonth(k);
+  const cands = config.cats.filter(z=>z.id!==c.id && plainCat(z)).map(z=>{
+    const pend = fx.filter(f=>f.cat===z.id && f.state==="due").reduce((t,f)=>t+f.amount,0);
+    return {z, left: bud(z,k) - (byCat[z.id]||0) - pend};
+  }).filter(o=>o.left>=1000).sort((x,y)=>y.left-x.left);
+  if (!cands.length) return out;
+  if (coverOpen!==c.id){
+    out.push(el("div",{class:"cover"}, el("span",{style:"flex:1"}, `Puedes cubrir los ${fmt(over)} con lo que te sobra en otra categoría.`),
+      el("button",{class:"mini",type:"button",onclick:()=>{ coverOpen = c.id; render(); }}, "Cubrir")));
+  } else {
+    out.push(el("div",{class:"cover num"}, el("span",{style:"flex-basis:100%"}, "¿De dónde lo saco? (solo cambia este mes)"),
+      ...cands.slice(0,6).map(o=>el("button",{class:"mini",type:"button",onclick:()=>{ moveBud(o.z, c, Math.min(over, o.left), k); coverOpen = null; queueConfigSave(); render(); }}, `${o.z.name} · sobran ${fmt(o.left)}`)),
+      el("button",{class:"mini",type:"button",onclick:()=>{ coverOpen = null; render(); }}, "Cancelar")));
+  }
+  return out;
+}
+// Buscar un comercio en los últimos 12 meses (ej: «uber»: cuánto gastas al mes)
+var searchOpen = false;
+function renderSearchAll(){
+  const box = $("mqAll"), q = norm(mf.q);
+  if (q.length<2){ box.hidden = true; return; }
+  const cur = mkey(todayISO()), ks = Array.from({length:12},(_,i)=>shiftKey(cur,-i));
+  let withData = 0;
+  const rows = ks.map(k=>{
+    const all = monthItems(k); if (all.length) withData++;
+    const its = all.filter(x=>counts(x) && norm([x.note, catById(x.cat).name, x.desc].filter(Boolean).join(" ")).includes(q));
+    return {k, n:its.length, s:its.reduce((t,x)=>t+x.amount,0)};
+  }).filter(r=>r.n);
+  if (!rows.length){ box.hidden = true; return; }
+  const tot = rows.reduce((t,r)=>t+r.s,0), n = rows.reduce((t,r)=>t+r.n,0);
+  const det = el("details",{}, el("summary",{class:"num"}, `Últimos 12 meses: ${n} ${n===1?"gasto":"gastos"} por ${fmt(tot)}` + (withData>1 ? ` · promedio ${fmt(tot/withData)} al mes` : "")),
+    el("div",{class:"rows num"}, ...rows.map(r=>el("button",{type:"button",class:"srow"+(r.k===viewMonth?" on":""),onclick:()=>{ if (r.k!==viewMonth){ viewMonth = r.k; watchMonth(); } }},
+      el("span",{}, `${MONTHS[+r.k.slice(5)-1]} ${r.k.slice(0,4)}`), el("b",{}, `${fmt(r.s)} · ${r.n}`)))));
+  det.open = searchOpen; det.addEventListener("toggle", ()=>{ searchOpen = det.open; });
+  box.replaceChildren(det); box.hidden = false;
 }
 
 // --- 2. pagos fijos y suscripciones detectados solos ---
