@@ -30,7 +30,7 @@
   --body:"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
   --shadow:0 6px 20px rgba(31,59,140,.10); color-scheme:light;
 }
-/* Tema: claro por defecto; «auto» sigue al celular; «dark» siempre oscuro (Presupuesto → Apariencia). */
+/* Tema: claro por defecto; «auto» sigue al celular; «dark» siempre oscuro (Ajustes → Apariencia). */
 @media (prefers-color-scheme: dark){:root[data-theme="auto"]{
   --bg:#0D1424; --surface:#151E33; --sunk:#1D2842; --fg:#E6ECF8; --muted:#94A1BC; --line:#27324D;
   --accent:#8AA8FF; --accent-ink:#0A1430; --accent-soft:#1B2A52;
@@ -204,8 +204,8 @@ button.pay[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 1p
 
 /* Barra inferior + FAB */
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);padding:6px max(16px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
-.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
-.tabs button{border:0;background:transparent;padding:10px;border-radius:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.8rem}
+.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.tabs button{border:0;background:transparent;padding:10px 4px;min-width:0;border-radius:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.8rem}
 .tabs button svg{width:22px;height:22px}
 .tabs button[aria-selected="true"]{color:var(--accent);background:var(--accent-soft)}
 .fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:var(--fab);color:var(--fab-ink);padding:15px 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px}
@@ -576,41 +576,20 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
     </form>
     <p class="hint" id="fxHint">Para cargos automáticos que no avisan por correo, como un seguro. Se agregan solos a tus gastos cada mes, desde el día que indiques.</p>
 
-    <h2>Clasificación con IA <small>opcional</small></h2>
-    <div class="panel settings" style="padding:14px">
-      <p class="hint" style="margin:0">Sin clave, la app clasifica tus cartolas con reglas por comercio y aprende de tus correcciones. Con una clave de IA la clasificación es más precisa.</p>
-      <div class="row2"><input type="password" id="apiKey" placeholder="Pega tu clave aquí" autocomplete="off" aria-label="Clave de IA"><button class="btn ghost" type="button" id="apiSave">Guardar</button></div>
-      <p class="hint" style="margin:0" id="apiState"></p>
-      <details id="rulesBox"><summary id="rulesSum">Comercios aprendidos</summary><div id="rulesList" style="display:grid;gap:0;margin-top:8px"></div></details>
-      <p class="hint" style="margin:0"><b>Gratis:</b> crea una clave de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (un texto largo, por ejemplo AIza…). En el plan gratuito Google puede usar lo que envías para mejorar sus productos.<br><b>De pago:</b> también acepta una clave de Claude de <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (empieza con sk-ant-).<br>La clave queda guardada solo en este celular.</p>
-    </div>
+  </main>
 
-    <h2>Tu banco y contraseña</h2>
+  <main id="viewAju" hidden>
+    <p class="hint" style="margin:6px 0 4px">Aquí queda la configuración de la app. Lo que es de tu plata del mes (ingreso, meta, categorías y gastos fijos) está en Presupuesto.</p>
+    <h2>Respaldo <small>tus datos</small></h2>
     <div class="panel settings" style="padding:14px">
-      <div class="field"><label for="bankSel">Banco de tus cuentas</label><select id="bankSel" style="border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit"><option>BancoEstado</option><option>Banco de Chile</option><option>Santander</option><option>BCI</option><option>Scotiabank</option><option>Itaú</option><option>Banco Falabella</option><option>Otro</option></select></div>
-      <div class="addcat" style="margin:0"><input id="pinNew" type="password" style="width:0" placeholder="Nueva contraseña" autocomplete="new-password" aria-label="Nueva contraseña"><button class="btn ghost" type="button" id="pinBtn">Poner</button></div>
-      <p class="hint" style="margin:0" id="pinState"></p>
-      <div class="row2" id="bioRow" hidden><button class="btn ghost" type="button" id="bioBtn">Activar huella</button></div>
-      <p class="hint" style="margin:0" id="bioState"></p>
+      <p class="hint" style="margin:0">Tus datos viven solo en este celular. Descarga un respaldo de vez en cuando, o para pasarlos a otro teléfono.</p>
+      <div class="addcat" style="margin:0 0 10px"><input id="impLink" style="width:0" placeholder="Pega un enlace de importación" autocomplete="off" aria-label="Enlace de importación"><button class="btn ghost" type="button" id="impLinkBtn">Agregar</button></div>
+      <div class="row2"><button class="btn ghost" type="button" id="bkExport">Descargar respaldo</button><label class="btn ghost" for="bkFile" style="cursor:pointer">Cargar respaldo<input class="vh" type="file" id="bkFile" accept=".json,application/json"></label></div>
+      <div class="row2" id="bkShareRow" hidden><button class="btn ghost" type="button" id="bkShare">Enviar respaldo a Drive, correo o WhatsApp</button></div>
+      <div id="bkDrive" hidden style="display:grid;gap:6px"><p class="hint" style="margin:0" id="bkDriveTx"></p><button class="btn ghost" type="button" id="bkRestore">Recuperar desde Google Drive</button></div>
+      <p class="hint" style="margin:0" id="bkState"></p>
+      <p class="hint" style="margin:0" id="bkPersist"></p>
     </div>
-
-    <h2>Apariencia</h2>
-    <div class="panel settings" style="padding:14px">
-      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Apariencia">
-        <button type="button" role="radio" data-t="light">Claro</button>
-        <button type="button" role="radio" data-t="dark">Oscuro</button>
-        <button type="button" role="radio" data-t="auto">Automático</button>
-      </div>
-      <p class="hint" style="margin:0" id="themeHint"></p>
-    </div>
-
-    <h2>Avisos en el celular</h2>
-    <div class="panel settings" style="padding:14px">
-      <p class="hint" style="margin:0">Te aviso cuando una categoría llega al 80% o se pasa, cuando gastas más rápido que el mes y antes de las cuotas de tus deudas. Los avisos salen cuando abres la app o la tienes abierta; para recordatorios con la app cerrada, agrega las cuotas a tu calendario (en Patrimonio).</p>
-      <div class="row2"><button class="btn ghost" type="button" id="notifBtn">Activar avisos</button></div>
-      <p class="hint" style="margin:0" id="notifState"></p>
-    </div>
-
     <div id="gmBox">
     <h2>Avisos por correo <small id="gmState2">automático</small></h2>
     <div class="panel settings" style="padding:14px">
@@ -643,16 +622,41 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
     </div>
     </div>
 
-    <h2>Respaldo <small id="rulesCount"></small></h2>
+    <h2>Clasificación de gastos <small id="rulesCount"></small></h2>
     <div class="panel settings" style="padding:14px">
-      <p class="hint" style="margin:0">Tus datos viven solo en este celular. Descarga un respaldo de vez en cuando, o para pasarlos a otro teléfono.</p>
-      <div class="addcat" style="margin:0 0 10px"><input id="impLink" style="width:0" placeholder="Pega un enlace de importación" autocomplete="off" aria-label="Enlace de importación"><button class="btn ghost" type="button" id="impLinkBtn">Agregar</button></div>
-      <div class="row2"><button class="btn ghost" type="button" id="bkExport">Descargar respaldo</button><label class="btn ghost" for="bkFile" style="cursor:pointer">Cargar respaldo<input class="vh" type="file" id="bkFile" accept=".json,application/json"></label></div>
-      <div class="row2" id="bkShareRow" hidden><button class="btn ghost" type="button" id="bkShare">Enviar respaldo a Drive, correo o WhatsApp</button></div>
-      <div id="bkDrive" hidden style="display:grid;gap:6px"><p class="hint" style="margin:0" id="bkDriveTx"></p><button class="btn ghost" type="button" id="bkRestore">Recuperar desde Google Drive</button></div>
-      <p class="hint" style="margin:0" id="bkState"></p>
-      <p class="hint" style="margin:0" id="bkPersist"></p>
+      <p class="hint" style="margin:0">Sin clave, la app clasifica tus cartolas con reglas por comercio y aprende de tus correcciones. Con una clave de IA la clasificación es más precisa.</p>
+      <div class="row2"><input type="password" id="apiKey" placeholder="Pega tu clave aquí" autocomplete="off" aria-label="Clave de IA"><button class="btn ghost" type="button" id="apiSave">Guardar</button></div>
+      <p class="hint" style="margin:0" id="apiState"></p>
+      <details id="rulesBox"><summary id="rulesSum">Comercios aprendidos</summary><div id="rulesList" style="display:grid;gap:0;margin-top:8px"></div></details>
+      <p class="hint" style="margin:0"><b>Gratis:</b> crea una clave de Google Gemini en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (un texto largo, por ejemplo AIza…). En el plan gratuito Google puede usar lo que envías para mejorar sus productos.<br><b>De pago:</b> también acepta una clave de Claude de <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (empieza con sk-ant-).<br>La clave queda guardada solo en este celular.</p>
     </div>
+
+    <h2>Avisos en el celular</h2>
+    <div class="panel settings" style="padding:14px">
+      <p class="hint" style="margin:0">Te aviso cuando una categoría llega al 80% o se pasa, cuando gastas más rápido que el mes y antes de las cuotas de tus deudas. Los avisos salen cuando abres la app o la tienes abierta; para recordatorios con la app cerrada, agrega las cuotas a tu calendario (en Patrimonio).</p>
+      <div class="row2"><button class="btn ghost" type="button" id="notifBtn">Activar avisos</button></div>
+      <p class="hint" style="margin:0" id="notifState"></p>
+    </div>
+
+    <h2>Tu banco y seguridad</h2>
+    <div class="panel settings" style="padding:14px">
+      <div class="field"><label for="bankSel">Banco de tus cuentas</label><select id="bankSel" style="border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:11px 12px;font:inherit"><option>BancoEstado</option><option>Banco de Chile</option><option>Santander</option><option>BCI</option><option>Scotiabank</option><option>Itaú</option><option>Banco Falabella</option><option>Otro</option></select></div>
+      <div class="addcat" style="margin:0"><input id="pinNew" type="password" style="width:0" placeholder="Nueva contraseña" autocomplete="new-password" aria-label="Nueva contraseña"><button class="btn ghost" type="button" id="pinBtn">Poner</button></div>
+      <p class="hint" style="margin:0" id="pinState"></p>
+      <div class="row2" id="bioRow" hidden><button class="btn ghost" type="button" id="bioBtn">Activar huella</button></div>
+      <p class="hint" style="margin:0" id="bioState"></p>
+    </div>
+
+    <h2>Apariencia</h2>
+    <div class="panel settings" style="padding:14px">
+      <div class="seg" id="themeSeg" role="radiogroup" aria-label="Apariencia">
+        <button type="button" role="radio" data-t="light">Claro</button>
+        <button type="button" role="radio" data-t="dark">Oscuro</button>
+        <button type="button" role="radio" data-t="auto">Automático</button>
+      </div>
+      <p class="hint" style="margin:0" id="themeHint"></p>
+    </div>
+
     <p class="hint num" id="appVer" style="text-align:center;margin-top:18px"></p>
   </main>
 
@@ -692,6 +696,7 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
   <button role="tab" id="tabMes" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Mes</button>
   <button role="tab" id="tabPres" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Presupuesto</button>
   <button role="tab" id="tabPat" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18"/></svg>Patrimonio</button>
+  <button role="tab" id="tabAju" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ajustes</button>
 </div></nav>
 
 <div class="scrim" id="wScrim" hidden>
@@ -1504,15 +1509,16 @@ $("addCatForm").addEventListener("submit",e=>{
 
 // ---------- pestañas y meses ----------
 function show(tab){
-  $("viewMes").hidden = tab!=="mes"; $("viewPres").hidden = tab!=="pres"; $("viewPat").hidden = tab!=="pat";
+  $("viewMes").hidden = tab!=="mes"; $("viewPres").hidden = tab!=="pres"; $("viewPat").hidden = tab!=="pat"; $("viewAju").hidden = tab!=="aju";
   $("fab").hidden = tab!=="mes";
-  $("tabMes").setAttribute("aria-selected", String(tab==="mes")); $("tabPres").setAttribute("aria-selected", String(tab==="pres")); $("tabPat").setAttribute("aria-selected", String(tab==="pat"));
-  if (tab==="pres"){ renderBudget(); renderSettings(); renderGmail(); }
+  $("tabMes").setAttribute("aria-selected", String(tab==="mes")); $("tabPres").setAttribute("aria-selected", String(tab==="pres")); $("tabPat").setAttribute("aria-selected", String(tab==="pat")); $("tabAju").setAttribute("aria-selected", String(tab==="aju"));
+  if (tab==="pres"){ renderBudget(); renderGoalInputs(); }
+  if (tab==="aju"){ renderSettings(); renderGmail(); }
   if (tab==="pat") renderWealth();
   if (tab==="mes") render();
   window.scrollTo(0,0);
 }
-$("tabMes").onclick = ()=>show("mes"); $("tabPres").onclick = ()=>show("pres"); $("tabPat").onclick = ()=>show("pat"); $("goBudget").onclick = ()=>show("pres"); $("goPat").onclick = ()=>show("pat");
+$("tabMes").onclick = ()=>show("mes"); $("tabPres").onclick = ()=>show("pres"); $("tabPat").onclick = ()=>show("pat"); $("tabAju").onclick = ()=>show("aju"); $("goBudget").onclick = ()=>show("pres"); $("goPat").onclick = ()=>show("pat");
 function shiftMonth(d){
   let [y,m] = viewMonth.split("-").map(Number); m+=d; if(m<1){m=12;y--;} if(m>12){m=1;y++;}
   viewMonth = `${y}-${pad(m)}`; watchMonth();
@@ -1851,7 +1857,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 84;
+const APP_VER = 86;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2117,7 +2123,7 @@ async function runImport(getText){
     } else if (key && navigator.onLine !== false){
       try { rows = await classifyWithClaude(key, text, impPay); }
       catch(e){
-        if (e && e.status===401) note = `Tu clave de ${pn} no es válida, así que usé reglas básicas. Revísala en Presupuesto.`;
+        if (e && e.status===401) note = `Tu clave de ${pn} no es válida, así que usé reglas básicas. Revísala en Ajustes.`;
         else if (e && (e.status===429 || e.status===529)) note = `Llegaste al límite de ${pn} por ahora (en el plan gratis, espera un minuto e intenta de nuevo). Usé reglas básicas.`;
         else if (e && e.status===400) note = `La solicitud a ${pn} falló o tu cuenta no tiene saldo, así que usé reglas básicas.`;
         else note = `No pude conectar con ${pn}, así que usé reglas básicas.`;
@@ -2623,7 +2629,7 @@ function gBack(){ // vuelve de Google con #access_token=…
     if (first){ LS.set("gmailV", 5); LS.set("gmailSince", Date.now() - 365*86400000); localStorage.removeItem("gastos:gmailLast"); }
     return true;
   }
-  setTimeout(()=>{ try{ show("pres"); $("gmState").textContent = "No se dio el permiso de Google. Toca «Conectar con Google» para intentarlo de nuevo."; }catch(e){} }, 300);
+  setTimeout(()=>{ try{ show("aju"); $("gmState").textContent = "No se dio el permiso de Google. Toca «Conectar con Google» para intentarlo de nuevo."; }catch(e){} }, 300);
   return false;
 }
 function gAsk(first){ // debe llamarse desde un toque del usuario
@@ -2680,7 +2686,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = 80, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = APP_VER, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 // Clave secreta del script de Gmail: la app la crea una vez y la mete en el código que se copia (var CLAVE).
 function gKey(make){
   let k = LS.get("gmailKey");
@@ -2868,7 +2874,7 @@ async function syncGmail(manual, full){
 }
 renderGmail();
 document.addEventListener("visibilitychange",()=>{ if (document.visibilityState==="visible"){ if (applyFixed() | applyDebts()) render(); syncGmail(false); } });
-if (gBack()){ setTimeout(()=>{ try{ show("pres"); }catch(e){} syncGmail(true); }, 600); } else setTimeout(()=>syncGmail(false), 800);
+if (gBack()){ setTimeout(()=>{ try{ show("aju"); }catch(e){} syncGmail(true); }, 600); } else setTimeout(()=>syncGmail(false), 800);
 
 // ---------- mejoras (v74): alertas, pagos fijos detectados, duplicados, comparación, meta de ahorro, recordatorios, huella ----------
 function isFixSrc(x){ return x.src==="fijo" || x.src==="deuda" || x.src==="pagotc"; }
