@@ -88,6 +88,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 
 .note{margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--surface);border:1px dashed var(--line);color:var(--muted);font-size:.88rem;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .note button{border:0;background:var(--accent-soft);color:var(--fg);padding:7px 12px;border-radius:10px;font-weight:600;font-size:.85rem}
+.cuoask{border-style:solid;border-color:var(--accent);display:grid;gap:8px;color:var(--fg)}
+.cuoask small{color:var(--muted)}
+.cuoask .qb{display:flex;gap:6px;flex-wrap:wrap}
+.cuoask .qb button{min-width:44px}
+.cuoask .qb .lnk{background:transparent;color:var(--muted)}
 .sync{font-size:.75rem;color:var(--muted);text-align:center;margin-top:10px;min-height:1em}
 
 h2{font-family:var(--display);font-weight:700;font-size:1.15rem;letter-spacing:-.01em;margin:26px 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -496,6 +501,7 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
       </div>
     </section>
     <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><span style="display:flex;gap:6px;flex-wrap:wrap"><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button><button id="cardDetBtn" type="button">Ver detalle</button></span></div>
+    <div class="note cuoask" id="cuoAsk" hidden></div>
     <div class="note" id="dapAlert" hidden><span id="dapAlertTx"></span><button id="goPat">Ver</button></div>
     <div class="alerts" id="alertBox" hidden></div>
     <div class="note" id="bkNote" hidden><span id="bkNoteTx"></span><span style="display:flex;gap:6px"><button id="bkNoteGo" type="button">Guardar respaldo</button><button id="bkNoteLater" type="button" style="background:transparent">Después</button></span></div>
@@ -955,6 +961,30 @@ function cardPlan(){
   const fact = st ? all.filter(x=>x.date>before && x.date<=st.date).sort((a,b)=>a.date<b.date?1:-1) : [];
   return {ci, st, cut, rows, total, gap, plans, nuevas, fact};
 }
+
+// Compra nueva con crédito (correo, a mano o cartola sin detalle de cuotas): se pregunta en cuántas cuotas fue.
+// Queda pendiente hasta que se responda; «cuoOk» marca las ya respondidas.
+const cuoPending = () => { const out = [], from = addDays(todayISO(),-30), cur = mkey(todayISO());
+  [cur, shiftKey(cur,-1)].forEach(k=>loadMonthLocal(k).forEach(x=>{ if (x.pay==="credito" && x.amount>0 && x.date>=from && !x.cuoOk && !(+x.cuotas>1) && !isStCuo(x) && !x.split && !["pagotc","fijo","deuda"].includes(x.src)) out.push(x); }));
+  return out.sort((a,b)=>a.date<b.date?1:-1); };
+function setCuotas(x, n){
+  const k = mkey(x.date), list = loadMonthLocal(k), it = list.find(z=>z.id===x.id); if (!it) return;
+  it.cuoOk = 1; if (n>1) it.cuotas = n; else delete it.cuotas;
+  saveMonth(k, list); if (k===viewMonth) items = list;
+  render(); if (!$("viewPat").hidden) renderWealth();
+  if (n>1){ setSync(`Listo: ${it.note||"la compra"} en ${n} cuotas de ${fmt(Math.floor(it.amount/n))}. Lo ves en Patrimonio › Tarjeta.`); setTimeout(()=>setSync(""),6000); }
+}
+function renderCuoAsk(){
+  const box = $("cuoAsk"), list = cuoPending();
+  box.hidden = !list.length; if (!list.length){ box.replaceChildren(); return; }
+  const x = list[0], d = new Date(x.date+"T12:00:00");
+  const other = el("select",{"aria-label":"Otro número de cuotas",onchange:e=>{ const n = +e.target.value; if (n) setCuotas(x, n); }}, el("option",{value:""},"Otro…"), ...[4,5,7,8,9,10,11,18,24,36,48].map(n=>el("option",{value:String(n)}, n+" cuotas")));
+  other.style.cssText = "border:0;background:var(--accent-soft);color:var(--fg);padding:7px 8px;border-radius:10px;font:inherit;font-weight:600;font-size:.85rem";
+  box.replaceChildren(
+    el("div",{}, el("b",{}, "Compra nueva con crédito: ¿en cuántas cuotas?"), el("br"), el("span",{}, `${x.note || catById(x.cat).name} · ${fmt(x.amount)} · ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3).toLowerCase()}`), list.length>1 ? el("small",{}, ` · faltan ${list.length-1} más`) : null),
+    el("div",{class:"qb"}, el("button",{type:"button",onclick:()=>setCuotas(x,1)},"Sin cuotas"), ...[2,3,6,12].map(n=>el("button",{type:"button",onclick:()=>setCuotas(x,n)}, String(n))), other,
+      list.length>1 ? el("button",{type:"button",class:"lnk",onclick:()=>{ list.forEach(z=>{ const k = mkey(z.date), l = loadMonthLocal(k), it = l.find(q=>q.id===z.id); if (it){ it.cuoOk = 1; saveMonth(k,l); if (k===viewMonth) items = l; } }); render(); }}, "Todas sin cuotas") : null));
+}
 let cardDetOpen = false;
 const dmy = iso => iso ? iso.split("-").reverse().join("/") : "—";
 // Tabla como la del estado de cuenta del banco: «Vencimiento próximos 4 meses» y el próximo período de facturación.
@@ -1200,6 +1230,7 @@ function render(){
   $("cardPaidBtn").textContent = ci.owed ? "Ya pagué la tarjeta" : "Deshacer";
   $("cardPaidBtn").hidden = !ci.owed && !(LS.get("cardPaid")===addDays(todayISO(),1));
   }
+  try{ renderCuoAsk(); }catch(e){}
   try{
     const cpl = cardPlan(), fut = cpl.rows.filter(r=>!r.fact), nx = fut[0];
     if (fut.length){ $("cardNote").hidden = false; $("cardNoteTx").textContent += ` Después pagas ${fmt(nx.total)} en ${monthName(nx.m).toLowerCase()}` + (fut.length>1 ? ` y siguen cuotas hasta ${monthName(fut[fut.length-1].m).toLowerCase()}.` : "."); }
@@ -1582,6 +1613,7 @@ $("sheet").addEventListener("submit",async e=>{
   const key = mkey(date);
   const rec = {id: editing ? editing.id : uid(), amount, cat:selCat, pay:selPay, note:$("fNote").value.trim(), date, ts: editing ? (editing.ts||Date.now()) : Date.now()};
   const ncuo = selPay==="credito" ? (+$("fCuotas").value||1) : 1;
+  if (selPay==="credito") rec.cuoOk = 1;
   if (ncuo>1){ rec.cuotas = ncuo; if (editing && isStCuo(editing)){ rec.cuotaN = Math.min(editing.cuotaN, ncuo); if (editing.cuotaPay) rec.cuotaPay = editing.cuotaPay; } }
   let relearned = 0;
   if (editing && editing.cat!==selCat && rec.note){ const k = normKey(rec.note); if (k){ config.rules[k] = selCat; saveConfig(); relearned = relearn(rec.note, editing.cat, selCat, rec.id); } }
@@ -1825,7 +1857,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 85;
+const APP_VER = 86;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2186,7 +2218,7 @@ $("impSave").onclick = async ()=>{
   const cuotaPay = cst && cst.date && lastDate && Math.abs(dayDiff(cst.date, lastDate))<=40 ? mkey(cst.due || addDays(cst.date,15)) : shiftKey(mkey(lastDate||todayISO()),1);
   for (const k of Object.keys(by)){
     const list = await loadMonth(k);
-    by[k].forEach((r,i)=>list.push(Object.assign({id:uid(), amount:r.amount, cat:r.cat, pay:impPay, note:r.desc, date:r.date, ts:now+i, src:"cartola"}, impPay==="credito" && r.cuotas>1 ? {cuotas:r.cuotas, cuotaN:r.cuotaN||0, cuotaPay} : {})));
+    by[k].forEach((r,i)=>list.push(Object.assign({id:uid(), amount:r.amount, cat:r.cat, pay:impPay, note:r.desc, date:r.date, ts:now+i, src:"cartola"}, impPay==="credito" ? (r.cuotas>1 ? {cuotas:r.cuotas, cuotaN:r.cuotaN||0, cuotaPay, cuoOk:1} : {cuoOk:1}) : {})));
     saveMonth(k, list);
     if (k===viewMonth) items = list;
   }
