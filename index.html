@@ -259,6 +259,18 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .wcard .acts .pri{background:var(--accent-soft)}
 .pill.ok{background:var(--accent-soft);color:var(--accent)}
 .cdet{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.venc{display:grid;gap:8px}
+.vt{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:.74rem}
+.vtt{background:var(--sunk);text-align:center;font-weight:800;text-transform:uppercase;letter-spacing:.04em;padding:6px 4px;border-bottom:1px solid var(--line)}
+.vg,.vg3{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.vg3{grid-template-columns:minmax(0,1.6fr) 1fr 1fr}
+.vg>*,.vg3>*{padding:5px 3px;text-align:center;border-right:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vg>*:last-child,.vg3>*:last-child{border-right:0}
+.vg span,.vg3 span{text-transform:uppercase;font-weight:700;color:var(--muted);font-size:.68rem}
+.vv{border-top:1px solid var(--line)}
+.vv b{font-weight:700}
+.vg3 .vv b:first-child,.vg3.vv b:first-child{text-align:left;white-space:normal;font-weight:600;font-size:.7rem;text-transform:uppercase}
+.vp .vg3:first-child span:first-child{border-right:1px solid var(--line)}
 .cdet h4{margin:6px 0 0;font-size:.86rem}
 .cmon{display:grid;gap:5px}
 .cmtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
@@ -920,9 +932,13 @@ function cardPlan(){
     // una compra hecha después del cierre se paga recién con el estado de cuenta siguiente
     if (st && !x.cuotaN && x.date>st.date && s.length && s[0].m<=cut){ let off = 0; for (let m=s[0].m; m<=cut; m=shiftKey(m,1)) off++; s = s.map(e=>Object.assign({}, e, {m:shiftKey(e.m, off)})); }
     const fut = s.filter(e=>e.m>cut);
-    fut.forEach(e=>{ const r = months[e.m] = months[e.m] || {m:e.m, total:0, cuotas:0, nuevas:0}; r.total += e.v; if (e.n>1) r.cuotas += e.v; else r.nuevas += e.v; });
+    const isNew = st && !x.cuotaN && x.date>st.date;
+    fut.forEach(e=>{ const r = months[e.m] = months[e.m] || {m:e.m, total:0, cuotas:0, nuevas:0, old:0}; r.total += e.v; if (e.n>1) r.cuotas += e.v; else r.nuevas += e.v; if (!isNew) r.old += e.v; });
     if ((+x.cuotas||1)>1 && fut.length) plans.push({x, next:fut[0], left:fut.length, rest:fut.reduce((a,e)=>a+e.v,0), end:fut[fut.length-1].m, n:fut[0].n, valor:fut[0].v});
   });
+  // la tabla «Vencimiento próximos meses» del estado de cuenta manda sobre lo calculado para las cuotas ya facturadas
+  if (st && Array.isArray(st.next)) st.next.forEach(n=>{ const m = shiftKey(n.bm,1); if (m<=cut) return; const r = months[m] = months[m] || {m, total:0, cuotas:0, nuevas:0, old:0}; r.total += (n.v||0) - r.old; r.cuotas += (n.v||0) - r.old; r.old = n.v||0; r.bank = n.v||0; });
+  Object.keys(months).forEach(k=>{ if (months[k].total<=0 && !months[k].bank) delete months[k]; });
   const rows = Object.values(months).sort((a,b)=>a.m<b.m?-1:1);
   if (st && !st.paid && st.total) rows.unshift({m:cut, total:st.total, fact:true, due:st.due});
   const total = rows.reduce((a,r)=>a+r.total,0);
@@ -934,10 +950,35 @@ function cardPlan(){
   return {ci, st, cut, rows, total, gap, plans, nuevas, fact};
 }
 let cardDetOpen = false;
+const dmy = iso => iso ? iso.split("-").reverse().join("/") : "—";
+// Tabla como la del estado de cuenta del banco: «Vencimiento próximos 4 meses» y el próximo período de facturación.
+// Los meses son de facturación (se pagan el mes siguiente). Si el PDF trajo la tabla, se usan sus montos.
+function vencTable(p){
+  const st = p.st, bank = st && Array.isArray(st.next) && st.next.length;
+  const actual = st ? (st.actual || st.total || 0) : (p.ci.dueNow || 0);
+  const cols = [];
+  for (let i=1; i<=4; i++){
+    const m = shiftKey(p.cut, i), bm = shiftKey(m,-1), b = bank ? st.next.find(n=>n.bm===bm) : null, r = p.rows.find(z=>z.m===m);
+    cols.push({bm, v: b ? b.v : (r ? r.total : 0)});
+  }
+  const from = st ? (st.perFrom || addDays(st.date,1)) : p.ci.from;
+  const to = st && st.perTo ? st.perTo : (()=>{ const d = new Date(from+"T12:00:00"); d.setMonth(d.getMonth()+1); d.setDate(d.getDate()-2); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; })();
+  const nuevas = bank ? p.nuevas.reduce((a,x)=>a+x.amount,0) : 0;
+  return el("div",{class:"venc"},
+    el("div",{class:"vt num"},
+      el("div",{class:"vtt"},"Vencimiento próximos 4 meses"),
+      el("div",{class:"vg"}, el("span",{},"Actual"), ...cols.map(c=>el("span",{}, MONTHS[+c.bm.slice(5)-1]))),
+      el("div",{class:"vg vv"}, el("b",{}, fmt(actual)), ...cols.map(c=>el("b",{}, fmt(c.v))))),
+    el("div",{class:"vt vp num"},
+      el("div",{class:"vg3"}, el("span",{}), el("span",{},"Desde"), el("span",{},"Hasta")),
+      el("div",{class:"vg3 vv"}, el("b",{},"Próximo período de facturación"), el("b",{}, dmy(from)), el("b",{}, dmy(to)))),
+    el("p",{class:"hint",style:"margin:0"}, (bank ? "Montos de tu estado de cuenta" + (nuevas ? `; además llevas ${fmt(nuevas)} en compras nuevas que entran en la próxima facturación.` : ".") : "Calculado por la app con tus compras y cuotas" + (st && st.perTo ? "." : "; las fechas del período son aproximadas.") + " Sube el PDF del estado de cuenta para usar los montos del banco.") + " Cada mes se paga el mes siguiente."));
+}
 const monthName = k => MONTHS[+k.slice(5)-1] + (k.slice(0,4)!==todayISO().slice(0,4) ? " "+k.slice(0,4) : "");
 function cardDetail(){
   const p = cardPlan(), max = Math.max(1, ...p.rows.map(r=>r.total));
   const box = el("div",{class:"cdet"});
+  box.append(vencTable(p));
   box.append(el("h4",{}, "Lo que pagas los próximos meses"));
   if (!p.rows.length) box.append(el("p",{class:"hint",style:"margin:0"}, p.st && p.st.paid ? "No tienes cuotas pendientes registradas. Pagaste lo facturado." : "No tienes cuotas pendientes registradas."));
   p.rows.slice(0,13).forEach(r=>box.append(el("div",{class:"cmon num"},
@@ -1776,7 +1817,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 81;
+const APP_VER = 82;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -1829,6 +1870,70 @@ function heuristicParse(text, pay){
     rows.push(Object.assign({date:iso, desc, amount}, cuo));
   }
   return rows.filter(r=> (pay!=="credito" && anyNeg) ? r.amount<0 : r.amount>0).map(r=>({date:r.date, desc:r.desc.slice(0,60), amount:Math.abs(r.amount), cat: CARDPAY_RE.test(r.desc) ? cardCat() : keywordCat(r.desc), cuotaN:r.cuotaN, cuotas:r.cuotas}));
+}
+// Resumen del estado de cuenta de la tarjeta (PDF): fecha, pagar hasta, total facturado, cupo utilizado,
+// la tabla «Vencimiento próximos 4 meses» y el próximo período de facturación. Lo que no se encuentre queda vacío.
+const MES_FULL = {enero:1,febrero:2,marzo:3,abril:4,mayo:5,junio:6,julio:7,agosto:8,septiembre:9,setiembre:9,octubre:10,noviembre:11,diciembre:12};
+function stmtSummary(text){
+  const lines = String(text||"").split(/\r?\n/).map(l=>l.replace(/;/g,"  ").replace(/\s+/g," ").trim()).filter(Boolean);
+  const N = t => t.normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase();
+  const MONEY = /\$\s?\d{1,3}(?:\.\d{3})+|\$\s?\d+|\b\d{1,3}(?:\.\d{3})+\b/g, DATES = /\b\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}\b/g;
+  const out = {};
+  const DLAB = [["date",/FECHA (?:DE )?(?:ESTADO DE CUENTA|FACTURACION|EMISION)/],["due",/PAGAR HASTA|FECHA (?:DE )?(?:VENCIMIENTO|PAGO)/],["_d",/\bDESDE\b|(?<!PAGAR )\bHASTA\b|PERIODO (?:FACTURADO|ANTERIOR)/]];
+  const MLAB = [["total",/MONTO TOTAL FACTURADO(?: A PAGAR)?|TOTAL FACTURADO|MONTO FACTURADO A PAGAR/],["used",/CUPO UTILIZADO|DEUDA TOTAL/],["_m",/MONTO MINIMO|CUPO TOTAL|CUPO DISPONIBLE/]];
+  const pick = (labs, re, conv) => {
+    for (let i=0; i<lines.length; i++){
+      const u = N(lines[i]), found = labs.map(([k,r])=>{ const m = u.match(r); return m ? {k, at:m.index, end:m.index+m[0].length} : null; }).filter(Boolean).sort((a,b)=>a.at-b.at);
+      if (!found.length) continue;
+      found.forEach((f,j)=>{
+        if (f.k[0]==="_" || out[f.k]) return;
+        const same = (u.slice(f.end, found[j+1] ? found[j+1].at : undefined).match(re)||[])[0];
+        if (same){ out[f.k] = conv(same); return; }
+        const nx = lines[i+1] ? (lines[i+1].match(re)||[]) : [];
+        if (nx.length===found.length) out[f.k] = conv(nx[j]); else if (found.length===1 && nx.length) out[f.k] = conv(nx[0]);
+      });
+    }
+  };
+  pick(DLAB, DATES, toISO); pick(MLAB, MONEY, parseCLP);
+  // tabla «Vencimiento próximos 4 meses»: ACTUAL, y los 4 meses siguientes
+  for (let i=0; i<lines.length; i++){
+    const u = N(lines[i]), m = u.match(/\bACTUAL\b((?:\s+(?:ENERO|FEBRERO|MARZO|ABRIL|MAYO|JUNIO|JULIO|AGOSTO|SEPTIEMBRE|SETIEMBRE|OCTUBRE|NOVIEMBRE|DICIEMBRE)\b){1,6})/);
+    if (!m) continue;
+    const names = m[1].trim().split(/\s+/).map(s=>s.toLowerCase());
+    let vals = (u.slice(m.index+m[0].length).match(MONEY)||[]);
+    for (let j=1; j<=3 && vals.length<names.length+1 && lines[i+j]; j++) vals = (lines[i+j].match(MONEY)||[]);
+    if (vals.length < names.length+1) continue;
+    vals = vals.slice(0, names.length+1).map(parseCLP);
+    const ref = out.date || todayISO(); let y = +ref.slice(0,4), prev = +ref.slice(5,7);
+    out.actual = vals[0];
+    out.next = names.map((nm,j)=>{ const mo = MES_FULL[nm]; if (mo < prev && prev-mo > 6) y++; prev = mo; return {bm:`${y}-${pad(mo)}`, v:vals[j+1]}; });
+    break;
+  }
+  // próximo período de facturación: desde / hasta
+  for (let i=0; i<lines.length; i++){
+    if (!/PROXIMO PERIODO DE FACTURACION/.test(N(lines[i]))) continue;
+    let d = lines[i].match(DATES)||[]; if (d.length<2 && lines[i+1]) d = lines[i+1].match(DATES)||[];
+    if (d.length>=2){ out.perFrom = toISO(d[0]); out.perTo = toISO(d[1]); }
+    break;
+  }
+  if (!out.total && out.actual) out.total = out.actual;
+  return out;
+}
+// Guarda lo leído del PDF en el estado de cuenta de la tarjeta. Devuelve true si cambió algo.
+function applyStmtSummary(s){
+  if (!s || !(s.next || s.total || s.perTo)) return false;
+  const cur = LS.get("cardStmt");
+  const extra = {}; ["next","perFrom","perTo","actual"].forEach(k=>{ if (s[k]) extra[k] = s[k]; });
+  if (s.date && s.total && (!cur || !cur.date || s.date > cur.date)){
+    const n = Object.assign({date:s.date, due:s.due||"", total:s.total, used:Math.max(s.used||0, s.total), paid:false}, extra);
+    LS.set("cardStmt", n); setCardBudget(n.total); return true;
+  }
+  if (cur && cur.date && (!s.date || s.date===cur.date)){
+    const n = Object.assign({}, cur, extra);
+    if (!n.due && s.due) n.due = s.due; if (!n.used && s.used) n.used = Math.max(s.used, n.total||0);
+    LS.set("cardStmt", n); return true;
+  }
+  return false;
 }
 // «02/06» del estado de cuenta: cuota 2 de 6 (solo si tiene sentido)
 function cuoFix(k, n){ k = Math.round(+k||0); n = Math.round(+n||0); return (n>=2 && n<=60 && k>=1 && k<=n) ? {cuotaN:k, cuotas:n} : {}; }
@@ -1954,6 +2059,9 @@ async function runImport(getText){
   try{
     const text = await getText();
     if (!text || text.replace(/\s/g,"").length < 20) throw {user:"No encontré texto en el archivo. Si es un PDF escaneado, descarga la versión Excel o pega el texto."};
+    let stNote = "";
+    if (impPay==="credito"){ try{ if (applyStmtSummary(stmtSummary(text))){ stNote = "Guardé el resumen del estado de cuenta (lo que vence los próximos meses)."; renderWealth(); } }catch(e){} }
+    if (stNote) note = stNote;
     let rows = null;
     const key = LS.get("apikey");
     const pn = provName(key);
@@ -2008,7 +2116,7 @@ async function runImport(getText){
       r.on = !r.dup && !r.own;
     });
     rows.sort((a,b)=>b.date.localeCompare(a.date));
-    impRows = rows; status(""); renderImport(note);
+    impRows = rows; status(""); renderImport(stNote && !note.includes(stNote) ? [stNote, note].filter(Boolean).join(" ") : note);
   } catch(e){
     status(""); $("impStep1").hidden = false;
     $("impErr").textContent = (e && e.user) || "No pude leer ese archivo. Prueba con el Excel de movimientos o pega el texto.";
@@ -2126,6 +2234,7 @@ function stmtForm(st){
       const n = {date:$("stDate").value, due:$("stDue").value, total:digits($("stTotal").value), used:digits($("stUsed").value), paid:false};
       if (!n.date || !n.total){ $("stErr").textContent = "Pon al menos la fecha del estado de cuenta y el monto total facturado a pagar."; return; }
       if (n.used && n.used<n.total) n.used = n.total;
+      if (st.date===n.date) ["next","perFrom","perTo","actual"].forEach(k=>{ if (st[k]) n[k] = st[k]; });
       LS.set("cardStmt", n); setCardBudget(n.total); stmtOpen = false; renderWealth(); render();
     }},
     dIn("stDate", st.date, "Fecha estado de cuenta"), dIn("stDue", st.due, "Pagar hasta"),
