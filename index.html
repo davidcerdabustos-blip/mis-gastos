@@ -258,6 +258,18 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .wcard .acts button{border:0;border-radius:10px;padding:8px 12px;font-weight:700;font-size:.82rem;background:var(--sunk)}
 .wcard .acts .pri{background:var(--accent-soft)}
 .pill.ok{background:var(--accent-soft);color:var(--accent)}
+.cdet{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.cdet h4{margin:6px 0 0;font-size:.86rem}
+.cmon{display:grid;gap:5px}
+.cmtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.cmtop small{display:block;color:var(--muted);font-size:.75rem}
+.cmtop>b{white-space:nowrap}
+.cbar{display:block;height:6px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.cbar i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.ctot{display:flex;justify-content:space-between;gap:10px;font-weight:700;background:var(--sunk);border-radius:10px;padding:8px 10px}
+.cpl{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;text-align:left;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:9px 10px;font:inherit;width:100%}
+.cpl b{display:block;font-size:.88rem}
+.cpl small{display:block;color:var(--muted);font-size:.74rem}
 .wlist{display:grid;gap:8px}
 .wform{display:grid;gap:12px}
 .wform select,.wform input{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:12px;font:inherit;width:100%}
@@ -278,7 +290,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .chip[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .field{display:grid;gap:5px}
 .field label{font-size:.75rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
-.field input{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:12px;font:inherit;width:100%}
+.field input,.field select{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:12px;font:inherit;width:100%}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .actions{display:flex;gap:10px}
 .actions .btn{flex:1;padding:14px}
@@ -471,7 +483,7 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
         <div><small>Ingreso</small><b id="tIncome">—</b></div>
       </div>
     </section>
-    <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button></div>
+    <div class="note" id="cardNote" hidden><span id="cardNoteTx"></span><span style="display:flex;gap:6px;flex-wrap:wrap"><button id="cardPaidBtn" type="button">Ya pagué la tarjeta</button><button id="cardDetBtn" type="button">Ver detalle</button></span></div>
     <div class="note" id="dapAlert" hidden><span id="dapAlertTx"></span><button id="goPat">Ver</button></div>
     <div class="alerts" id="alertBox" hidden></div>
     <div class="note" id="bkNote" hidden><span id="bkNoteTx"></span><span style="display:flex;gap:6px"><button id="bkNoteGo" type="button">Guardar respaldo</button><button id="bkNoteLater" type="button" style="background:transparent">Después</button></span></div>
@@ -728,6 +740,7 @@ html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant
     <div class="amount"><span>$</span><input id="fAmount" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Monto"></div>
     <div class="field"><label>Categoría</label><div class="chips" id="fCats"></div></div>
     <div class="field"><label>Pagaste con</label><div class="chips" id="fPays"></div></div>
+    <div class="field" id="fCuoBox" hidden><label for="fCuotas">Cuotas</label><select id="fCuotas"></select><small class="hint" id="fCuoHint" style="margin:0"></small></div>
     <div class="two">
       <div class="field"><label for="fNote">Detalle</label><input id="fNote" maxlength="60" placeholder="Ej: Líder, bencina…"></div>
       <div class="field"><label for="fDate">Fecha</label><input id="fDate" type="date"></div>
@@ -870,6 +883,80 @@ function cardInfo(){
     const [y,m] = k.split("-").map(Number); k = m===12 ? `${y+1}-01` : `${y}-${pad(m+1)}`;
   }
   return {owed, n, from, dueNow: owed};
+}
+// Cuotas de la tarjeta: una compra con crédito puede ir en cuotas.
+//  - Anotada a mano o por correo: amount = total de la compra, cuotas = N (se paga desde el mes siguiente).
+//  - Leída del estado de cuenta: amount = valor de la cuota, cuotaN = número de la cuota cobrada, cuotaPay = mes en que se paga esa cuota.
+function cardSched(x){
+  const n = Math.max(1, Math.min(60, +x.cuotas||1)), out = [];
+  if (x.cuotaN && n>1){
+    const k0 = Math.min(+x.cuotaN, n), m0 = x.cuotaPay || shiftKey(mkey(x.date),1);
+    for (let j=k0; j<=n; j++) out.push({k:j, n, m:shiftKey(m0, j-k0), v:x.amount});
+    return out;
+  }
+  const v = Math.floor(x.amount/n);
+  for (let j=1; j<=n; j++) out.push({k:j, n, m:shiftKey(mkey(x.date), j), v: j===n ? x.amount - v*(n-1) : v});
+  return out;
+}
+// Lo que se paga de la tarjeta mes a mes: el facturado del estado de cuenta (si falta pagarlo) y, después, las cuotas y compras nuevas.
+function cardPlan(){
+  const ci = cardInfo(), st = ci.st, cur = mkey(todayISO());
+  const cp = LS.get("cardPaid");
+  const cut = st ? mkey(st.due || addDays(st.date,15)) : (cp && mkey(cp)>=cur ? cur : shiftKey(cur,-1));
+  const all = [];
+  for (let i=0, k=cur; i<37; i++, k=shiftKey(k,-1)) loadMonthLocal(k).forEach(x=>{ if (x.pay==="credito" && x.amount>0) all.push(x); });
+  // del estado de cuenta llega una fila por cuota cobrada: se usa solo la última de cada compra
+  const last = {};
+  all.filter(x=>x.cuotaN && (+x.cuotas||1)>1).forEach(x=>{ const g = norm(x.note)+"|"+x.cuotas+"|"+x.amount; if (!last[g] || +x.cuotaN > +last[g].cuotaN) last[g] = x; });
+  const lastSet = new Set(Object.values(last));
+  const parents = all.filter(x=>!x.cuotaN && (+x.cuotas||1)>1);
+  const months = {}, plans = [];
+  all.forEach(x=>{
+    if (x.cuotaN && (+x.cuotas||1)>1){
+      if (!lastSet.has(x)) return;
+      if (parents.some(p=>+p.cuotas===+x.cuotas && Math.abs(p.amount - x.amount*x.cuotas) <= x.cuotas*2 && x.date>=addDays(p.date,-3) && x.date<=addDays(p.date,40))) return; // ya está la compra completa
+    }
+    let s = cardSched(x);
+    // una compra hecha después del cierre se paga recién con el estado de cuenta siguiente
+    if (st && !x.cuotaN && x.date>st.date && s.length && s[0].m<=cut){ let off = 0; for (let m=s[0].m; m<=cut; m=shiftKey(m,1)) off++; s = s.map(e=>Object.assign({}, e, {m:shiftKey(e.m, off)})); }
+    const fut = s.filter(e=>e.m>cut);
+    fut.forEach(e=>{ const r = months[e.m] = months[e.m] || {m:e.m, total:0, cuotas:0, nuevas:0}; r.total += e.v; if (e.n>1) r.cuotas += e.v; else r.nuevas += e.v; });
+    if ((+x.cuotas||1)>1 && fut.length) plans.push({x, next:fut[0], left:fut.length, rest:fut.reduce((a,e)=>a+e.v,0), end:fut[fut.length-1].m, n:fut[0].n, valor:fut[0].v});
+  });
+  const rows = Object.values(months).sort((a,b)=>a.m<b.m?-1:1);
+  if (st && !st.paid && st.total) rows.unshift({m:cut, total:st.total, fact:true, due:st.due});
+  const total = rows.reduce((a,r)=>a+r.total,0);
+  const gap = st ? Math.max(0, ci.owed - total) : 0;
+  plans.sort((a,b)=>b.rest-a.rest);
+  const since = st ? st.date : addDays(ci.from,-1), before = st ? addDays(st.date,-31) : null;
+  const nuevas = all.filter(x=>!x.cuotaN && x.date>since).sort((a,b)=>a.date<b.date?1:-1);
+  const fact = st ? all.filter(x=>x.date>before && x.date<=st.date).sort((a,b)=>a.date<b.date?1:-1) : [];
+  return {ci, st, cut, rows, total, gap, plans, nuevas, fact};
+}
+let cardDetOpen = false;
+const monthName = k => MONTHS[+k.slice(5)-1] + (k.slice(0,4)!==todayISO().slice(0,4) ? " "+k.slice(0,4) : "");
+function cardDetail(){
+  const p = cardPlan(), max = Math.max(1, ...p.rows.map(r=>r.total));
+  const box = el("div",{class:"cdet"});
+  box.append(el("h4",{}, "Lo que pagas los próximos meses"));
+  if (!p.rows.length) box.append(el("p",{class:"hint",style:"margin:0"}, p.st && p.st.paid ? "No tienes cuotas pendientes registradas. Pagaste lo facturado." : "No tienes cuotas pendientes registradas."));
+  p.rows.slice(0,13).forEach(r=>box.append(el("div",{class:"cmon num"},
+    el("div",{class:"cmtop"}, el("span",{}, el("b",{}, monthName(r.m)), el("small",{}, r.fact ? `facturado, pagar hasta ${fmtDate(r.due)}` : [r.cuotas ? `cuotas ${fmt(r.cuotas)}` : "", r.nuevas ? `compras nuevas ${fmt(r.nuevas)}` : ""].filter(Boolean).join(" · "))), el("b",{}, fmt(r.total))),
+    el("i",{class:"cbar"}, el("i",{style:`width:${Math.max(2, Math.round(r.total/max*100))}%`+(r.fact?";background:var(--warn)":"")})))));
+  if (p.rows.length>13) box.append(el("p",{class:"hint",style:"margin:0"}, `Y ${fmt(p.rows.slice(13).reduce((a,r)=>a+r.total,0))} más hasta ${monthName(p.rows[p.rows.length-1].m).toLowerCase()}.`));
+  if (p.gap>1000) box.append(el("div",{class:"cmon num"}, el("div",{class:"cmtop"}, el("span",{}, el("b",{},"Cuotas sin detalle"), el("small",{}, "según el cupo utilizado de tu estado de cuenta; marca las compras en cuotas para repartirlas")), el("b",{}, fmt(p.gap)))));
+  if (p.rows.length || p.gap>1000) box.append(el("div",{class:"ctot num"}, el("span",{},"Total que debes en la tarjeta"), el("b",{}, fmt(p.total + (p.gap>1000 ? p.gap : 0)))));
+  if (p.plans.length){
+    box.append(el("h4",{}, `Compras en cuotas (${p.plans.length})`));
+    p.plans.forEach(q=>box.append(el("button",{type:"button",class:"cpl",onclick:()=>openSheet(q.x)},
+      el("span",{}, el("b",{}, q.x.note || catById(q.x.cat).name), el("small",{}, `Próxima: cuota ${q.next.k} de ${q.n} en ${monthName(q.next.m).toLowerCase()} · termina en ${monthName(q.end).toLowerCase()}`)),
+      el("span",{class:"num",style:"text-align:right"}, el("b",{}, fmt(q.valor)+"/mes"), el("small",{}, `faltan ${fmt(q.rest)}`)))));
+  }
+  const list = (title, arr) => { if (!arr.length) return; box.append(el("h4",{}, `${title} · ${fmt(arr.reduce((a,x)=>a+x.amount,0))}`)); const l = el("div",{class:"list"}); arr.slice(0,40).forEach(x=>l.append(itemRow(x,true))); box.append(l); if (arr.length>40) box.append(el("p",{class:"hint",style:"margin:0"}, `Y ${arr.length-40} compras más.`)); };
+  list(p.st ? "Compras nuevas (van al próximo estado de cuenta)" : `Compras desde el ${fmtDate(addDays(p.ci.from,0))}`, p.nuevas);
+  if (p.st) list(`Compras del estado de cuenta del ${fmtDate(p.st.date)}`, p.fact);
+  box.append(el("p",{class:"hint",style:"margin:0"}, "Para repartir una compra en cuotas, tócala y elige el número de cuotas. Al subir el PDF del estado de cuenta, las cuotas («02/06») se leen solas."));
+  return box;
 }
 // Modo caja: el gasto del mes cuenta lo que sale de tu cuenta. Las compras con crédito se ven, pero cuentan cuando pagas la tarjeta.
 const cashMode = () => config.cardMode !== "compra";
@@ -1065,6 +1152,11 @@ function render(){
   $("cardPaidBtn").textContent = ci.owed ? "Ya pagué la tarjeta" : "Deshacer";
   $("cardPaidBtn").hidden = !ci.owed && !(LS.get("cardPaid")===addDays(todayISO(),1));
   }
+  try{
+    const cpl = cardPlan(), fut = cpl.rows.filter(r=>!r.fact), nx = fut[0];
+    if (fut.length){ $("cardNote").hidden = false; $("cardNoteTx").textContent += ` Después pagas ${fmt(nx.total)} en ${monthName(nx.m).toLowerCase()}` + (fut.length>1 ? ` y siguen cuotas hasta ${monthName(fut[fut.length-1].m).toLowerCase()}.` : "."); }
+    $("cardDetBtn").hidden = $("cardNote").hidden;
+  }catch(e){}
 
   const bar = $("heroBar"), today = $("heroToday");
   if (budget>0){
@@ -1370,8 +1462,11 @@ function openSheet(item){
   selPay = item ? (item.pay||"debito") : (LS.get("lastPay")||"debito");
   const pc = $("fPays"); pc.replaceChildren();
   PAYS.forEach(p=>pc.append(el("button",{type:"button",class:"chip","aria-pressed":String(p.id===selPay),onclick:e=>{
-    selPay=p.id; pc.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed","false")); e.currentTarget.setAttribute("aria-pressed","true");
+    selPay=p.id; pc.querySelectorAll(".chip").forEach(b=>b.setAttribute("aria-pressed","false")); e.currentTarget.setAttribute("aria-pressed","true"); cuoUI();
   }}, p.name)));
+  const cs = $("fCuotas"), cn = item ? (+item.cuotas||1) : 1;
+  cs.replaceChildren(...[1,2,3,4,5,6,7,8,9,10,11,12,18,24,36,48].concat(CUO_N.includes(cn)?[]:[cn]).map(n=>el("option",{value:String(n)}, n===1 ? "Sin cuotas (1 pago)" : n+" cuotas")));
+  cs.value = String(cn); cuoUI();
   $("fDel").hidden = !item; $("fDel").textContent = "Eliminar"; delete $("fDel").dataset.armed;
   $("fErr").textContent = "";
   const chips = $("fCats"); chips.replaceChildren();
@@ -1383,12 +1478,19 @@ function openSheet(item){
   $("scrim").hidden = false;
   setTimeout(()=>$("fAmount").focus(), 60);
 }
+const CUO_N = [1,2,3,4,5,6,7,8,9,10,11,12,18,24,36,48];
+function cuoUI(){
+  $("fCuoBox").hidden = selPay!=="credito";
+  const n = +$("fCuotas").value||1, a = digits($("fAmount").value);
+  $("fCuoHint").textContent = n<2 ? "" : editing && editing.cuotaN ? `Del estado de cuenta: cuota ${editing.cuotaN} de ${n}; el monto es el valor de la cuota.` : (a ? `${n} cuotas de ${fmt(Math.floor(a/n))}, desde el próximo mes. El monto es el total de la compra.` : "Escribe el total de la compra.");
+}
+$("fCuotas").addEventListener("change", cuoUI);
 function closeSheet(){ $("scrim").hidden = true; editing = null; }
 $("addManual").onclick = ()=>openSheet(null);
 $("fCancel").onclick = closeSheet;
 $("scrim").addEventListener("click",e=>{ if (e.target===$("scrim")) closeSheet(); });
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("scrim").hidden) closeSheet(); });
-$("fAmount").addEventListener("input",e=>{ e.target.value = dotted(digits(e.target.value)); });
+$("fAmount").addEventListener("input",e=>{ e.target.value = dotted(digits(e.target.value)); cuoUI(); });
 
 // ---------- gastos fijos mensuales ----------
 function applyFixed(){
@@ -1430,6 +1532,8 @@ $("sheet").addEventListener("submit",async e=>{
   if (!selCat){ $("fErr").textContent = "Elige una categoría."; return; }
   const key = mkey(date);
   const rec = {id: editing ? editing.id : uid(), amount, cat:selCat, pay:selPay, note:$("fNote").value.trim(), date, ts: editing ? (editing.ts||Date.now()) : Date.now()};
+  const ncuo = selPay==="credito" ? (+$("fCuotas").value||1) : 1;
+  if (ncuo>1){ rec.cuotas = ncuo; if (editing && editing.cuotaN){ rec.cuotaN = Math.min(editing.cuotaN, ncuo); if (editing.cuotaPay) rec.cuotaPay = editing.cuotaPay; } }
   let relearned = 0;
   if (editing && editing.cat!==selCat && rec.note){ const k = normKey(rec.note); if (k){ config.rules[k] = selCat; saveConfig(); relearned = relearn(rec.note, editing.cat, selCat, rec.id); } }
   const was = editing;
@@ -1439,6 +1543,7 @@ $("sheet").addEventListener("submit",async e=>{
   saveMonth(key, list); LS.set("lastPay", selPay);
   if (key===viewMonth) items = list; else if (was && mkey(was.date)===viewMonth) items = loadMonthLocal(viewMonth);
   render();
+  if (!$("viewPat").hidden) renderWealth();
   if (was && was.cat!==selCat && rec.note){ setSync(`Listo: los próximos gastos de «${rec.note.slice(0,30)}» irán a ${catById(selCat).name}` + (relearned ? ` y cambié también ${relearned} ${relearned===1?"gasto anterior":"gastos anteriores"}.` : ".")); setTimeout(()=>setSync(""),7000); }
 });
 $("fDel").onclick = ()=>{
@@ -1447,7 +1552,7 @@ $("fDel").onclick = ()=>{
   if (editing.fixId) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), editing.fixId].slice(-500));
   if (editing.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), editing.gid].slice(-500));
   const key = mkey(editing.date); const l = removeFrom(key, editing.id);
-  if (key===viewMonth) items = l; closeSheet(); render();
+  if (key===viewMonth) items = l; closeSheet(); render(); if (!$("viewPat").hidden) renderWealth();
 };
 
 // ---------- dividir un gasto (p. ej. una transferencia que pagó varias cosas) ----------
@@ -1671,7 +1776,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 80;
+const APP_VER = 81;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -1713,11 +1818,20 @@ function heuristicParse(text, pay){
       desc = line.replace(DATE_RE,"").replace(ISO_RE,"").replace(/-?\$?\s?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|-?\$\s?\d+/g,"").replace(/\s{2,}/g," ").trim();
     }
     desc = desc.replace(/\s+/g," ").trim().replace(/^(?:COMPRAS? (?:NAC(?:IONAL)?|INT(?:ERNACIONAL)?)|COMPRAS?|REDCOMPRA)\s+/i,"").replace(/^PAGO\s*:\s*/i,"");
+    let cuo = {};
+    if (pay==="credito"){
+      const rest = line.replace(DATE_RE,""), m = rest.match(/\bcuota\s*(\d{1,2})\s*(?:de|\/)\s*(\d{1,2})\b/i) || rest.match(/(?:^|\s)(\d{2})\/(\d{2})(?=\s|$)/);
+      if (m) cuo = cuoFix(m[1], m[2]);
+      if (cuo.cuotas && !(H && H.cargo>=0)){ const am = (rest.replace(m[0]," ").match(/\$?\s?\d{1,3}(?:\.\d{3})+|\$\s?\d+/g)||[]).map(parseCLP).filter(v=>v>0); if (am.length) amount = am[am.length-1]; } // en cuotas se usa el valor de la cuota (última columna)
+      desc = desc.replace(/\bcuota\s*\d{1,2}\s*(?:de|\/)\s*\d{1,2}\b/i,"").replace(/(?:^|\s)\d{2}\/\d{2}(?=\s|$)/g," ").replace(/\s+/g," ").trim();
+    }
     if (!desc || SKIP_RE.test(desc) || (CARDPAY_RE.test(desc) && !cashMode())) continue;
-    rows.push({date:iso, desc, amount});
+    rows.push(Object.assign({date:iso, desc, amount}, cuo));
   }
-  return rows.filter(r=> (pay!=="credito" && anyNeg) ? r.amount<0 : r.amount>0).map(r=>({date:r.date, desc:r.desc.slice(0,60), amount:Math.abs(r.amount), cat: CARDPAY_RE.test(r.desc) ? cardCat() : keywordCat(r.desc)}));
+  return rows.filter(r=> (pay!=="credito" && anyNeg) ? r.amount<0 : r.amount>0).map(r=>({date:r.date, desc:r.desc.slice(0,60), amount:Math.abs(r.amount), cat: CARDPAY_RE.test(r.desc) ? cardCat() : keywordCat(r.desc), cuotaN:r.cuotaN, cuotas:r.cuotas}));
 }
+// «02/06» del estado de cuenta: cuota 2 de 6 (solo si tiene sentido)
+function cuoFix(k, n){ k = Math.round(+k||0); n = Math.round(+n||0); return (n>=2 && n<=60 && k>=1 && k<=n) ? {cuotaN:k, cuotas:n} : {}; }
 
 function chunks(text, size){
   const out=[]; let cur="";
@@ -1782,7 +1896,7 @@ async function classifyWithClaude(key, text, pay){
     const prompt = `Lees cartolas bancarias chilenas. Cuenta: ${cuenta}. Fecha de hoy: ${todayISO()}.
 Del texto de abajo extrae SOLO los gastos (cargos): compras, giros de efectivo, pagos de cuentas y servicios, transferencias enviadas a otras personas, comisiones e impuestos.
 NO incluyas abonos, depósitos, sueldos, transferencias recibidas, pagos hechos a la tarjeta de crédito, saldos, totales, cupos ni encabezados.
-En compras en cuotas usa el valor de la cuota cobrada en este estado de cuenta.
+En compras en cuotas usa el valor de la cuota cobrada en este estado de cuenta y agrega "cuota" (número de la cuota cobrada) y "cuotas" (total de cuotas); por ejemplo, «02/06» es "cuota":2,"cuotas":6.
 Clasifica cada gasto en una de estas categorías, usando el id:
 ${cats}
 ${rules ? "Correcciones del usuario (si el comercio coincide, usa esa categoría):\n"+rules+"\n" : ""}Si una fecha no trae año, dedúcelo con la fecha de hoy; nunca una fecha futura. Montos en pesos chilenos, enteros y positivos.
@@ -1797,7 +1911,7 @@ ${parts[i]}
     if (Array.isArray(res)) all.push(...res);
   }
   const ids = catIds();
-  return all.map(r=>({date: ISO_RE.test(String(r.fecha)) ? String(r.fecha).slice(0,10) : toISO(r.fecha), desc: String(r.detalle||"").slice(0,60), amount: Math.abs(Math.round(Number(r.monto)||0)), cat: ids.includes(r.cat) ? r.cat : fallbackCat()}))
+  return all.map(r=>Object.assign({date: ISO_RE.test(String(r.fecha)) ? String(r.fecha).slice(0,10) : toISO(r.fecha), desc: String(r.detalle||"").slice(0,60), amount: Math.abs(Math.round(Number(r.monto)||0)), cat: ids.includes(r.cat) ? r.cat : fallbackCat()}, cuoFix(r.cuota, r.cuotas)))
     .filter(r=>r.date && r.amount>0 && r.desc)
     .map(r=>{ const k = normKey(r.desc); if (k && config.rules[k] && ids.includes(config.rules[k])) r.cat = config.rules[k]; return r; });
 }
@@ -1944,9 +2058,12 @@ $("impSave").onclick = async ()=>{
   if (learned) saveConfig();
   const by = {}; on.forEach(r=>{ (by[mkey(r.date)] = by[mkey(r.date)]||[]).push(r); });
   const now = Date.now();
+  // mes en que se paga la cuota cobrada en este estado de cuenta
+  const lastDate = on.reduce((a,r)=>r.date>a?r.date:a, ""), cst = LS.get("cardStmt");
+  const cuotaPay = cst && cst.date && lastDate && Math.abs(dayDiff(cst.date, lastDate))<=40 ? mkey(cst.due || addDays(cst.date,15)) : shiftKey(mkey(lastDate||todayISO()),1);
   for (const k of Object.keys(by)){
     const list = await loadMonth(k);
-    by[k].forEach((r,i)=>list.push({id:uid(), amount:r.amount, cat:r.cat, pay:impPay, note:r.desc, date:r.date, ts:now+i, src:"cartola"}));
+    by[k].forEach((r,i)=>list.push(Object.assign({id:uid(), amount:r.amount, cat:r.cat, pay:impPay, note:r.desc, date:r.date, ts:now+i, src:"cartola"}, impPay==="credito" && r.cuotas>1 ? {cuotas:r.cuotas, cuotaN:r.cuotaN, cuotaPay} : {})));
     saveMonth(k, list);
     if (k===viewMonth) items = list;
   }
@@ -2057,13 +2174,13 @@ function renderWealth(){
   });
 
   const dl = $("debtList"); dl.replaceChildren();
-  if (card.owed || card.st) dl.append(el("div",{class:"wcard"},
+  if (card.owed || card.st || cardPlan().rows.length) dl.append(el("div",{class:"wcard"},
     el("div",{class:"row"}, el("div",{class:"nm"}, el("b",{},"Tarjeta de crédito "+BANK()), el("small",{}, card.st ? `Estado de cuenta del ${fmtDate(card.st.date)}` : "Por pagar · se calcula sola")),
       el("div",{class:"amt num"}, fmt(card.owed), el("small",{}, card.st ? "deuda total" : `${card.n} ${card.n===1?"compra":"compras"} desde el ${fmtDate(card.from)}`))),
     card.st ? el("div",{class:"meta num"}, card.st.paid ? el("span",{class:"pill ok"},"Facturado pagado ✓") : el("span",{class:"pill warn"}, `Pagar ${fmt(card.dueNow)} hasta ${fmtDate(card.due)}`), el("span",{},"Incluye cuotas futuras")) : null,
     el("div",{class:"meta num"}, el("span",{}, card.st ? (card.neu ? `+${fmt(card.neu)} en compras nuevas desde el estado de cuenta` : "Sin compras nuevas desde el estado de cuenta") : "Sube tu estado de cuenta para ver la deuda real con las cuotas.")),
-    el("div",{class:"acts"}, el("button",{type:"button",class:(card.st&&card.st.paid)?"":"pri",onclick:markCardPaid}, (card.st&&card.st.paid) ? "Deshacer pago" : "Ya pagué la tarjeta"), el("button",{type:"button",onclick:()=>{ stmtOpen = !stmtOpen; renderWealth(); }}, "Estado de cuenta")),
-    stmtOpen ? stmtForm(card.st) : null));
+    el("div",{class:"acts"}, el("button",{type:"button",class:(card.st&&card.st.paid)?"":"pri",onclick:markCardPaid}, (card.st&&card.st.paid) ? "Deshacer pago" : "Ya pagué la tarjeta"), el("button",{type:"button",class:cardDetOpen?"pri":"",onclick:()=>{ cardDetOpen = !cardDetOpen; renderWealth(); }}, cardDetOpen ? "Ocultar detalle" : "Detalle y próximos meses"), el("button",{type:"button",onclick:()=>{ stmtOpen = !stmtOpen; renderWealth(); }}, "Estado de cuenta")),
+    stmtOpen ? stmtForm(card.st) : null, cardDetOpen ? cardDetail() : null));
   if (!wealth.debts.length && !card.owed && !card.st) dl.append(el("div",{class:"empty"}, el("b",{},"Sin deudas registradas"), "Agrega tu tarjeta de crédito o tus créditos: saldo, cuota y cuotas que faltan."));
   wealth.debts.forEach(d=>{
     if (d.annual){
@@ -2173,6 +2290,7 @@ $("wDel").onclick = ()=>{
   saveWealth(); closeWealth(); renderWealth(); render();
 };
 $("cardPaidBtn").onclick = markCardPaid;
+$("cardDetBtn").onclick = ()=>{ cardDetOpen = true; show("pat"); renderWealth(); setTimeout(()=>{ const d = document.querySelector("#debtList .cdet"); if (d) d.scrollIntoView({behavior:"smooth", block:"start"}); }, 80); };
 $("fxAmt").addEventListener("input", e=>{ e.target.value = dotted(digits(e.target.value)); });
 $("fixForm").addEventListener("submit", e=>{
   e.preventDefault();
