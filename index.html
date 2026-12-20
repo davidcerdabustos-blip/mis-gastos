@@ -1908,7 +1908,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 88;
+const APP_VER = 89;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2846,7 +2846,7 @@ async function syncGmail(manual, full){
     try { call = await gmCall(u, {accion:"leer", since}, "since=" + since); res = call.res; }
     catch(ne){
       if (ne && ne.reached) throw {msg:"Tu script responde (el enlace está bien), pero falló al leer el correo. Casi siempre es el límite diario de Gmail de Google: se arregla solo mañana. Tu script publicado es una versión antigua: toca «Copiar código del script», pégalo en script.google.com y publica una Nueva versión; así la app te dirá el motivo exacto la próxima vez."};
-      throw {msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
+      throw {open:true, msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
     const body = call.json ? call.body : await res.text();
     try { data = call.json || JSON.parse(body); }
     catch(pe){
@@ -2931,7 +2931,10 @@ async function syncGmail(manual, full){
     if (manual) setTimeout(renderGmail, 90000); else renderGmail();
   }catch(e){
     if (!oauth) LS.set("gmailFail", Date.now());
-    if (manual) $("gmState").textContent = (e && e.msg) || (oauth ? "No pude leer tu correo. Revisa tu conexión e intenta de nuevo." : "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».");
+    if (manual && e && e.open && u.startsWith("https://")){
+      // Abrir el enlace en el navegador muestra el motivo real: datos (funciona), el error de Google, «archivo no existe» (enlace viejo) o una página para iniciar sesión (acceso mal puesto).
+      $("gmState").replaceChildren(e.msg + " ", el("b",{},"Para ver el motivo exacto: "), el("button",{type:"button",class:"linkbtn",onclick:()=>window.open(u + (u.includes("?")?"&":"?") + "since=" + Date.now(), "_blank")},"abre el enlace del script"), ". Si ves texto que empieza con {\"ok\":true, el script funciona; si ves un error o «no existe», mándale una captura a Claude.");
+    } else if (manual) $("gmState").textContent = (e && e.msg) || (oauth ? "No pude leer tu correo. Revisa tu conexión e intenta de nuevo." : "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».");
   } finally { gmBusy = false; }
 }
 renderGmail();
