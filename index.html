@@ -1908,7 +1908,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 87;
+const APP_VER = 88;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2750,7 +2750,11 @@ async function gmCall(u, payload, getQs){
   const r = await fetch(u, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(Object.assign({k}, payload))});
   const body = await r.text();
   let j = null; try{ j = JSON.parse(body); }catch(e){}
-  if (j && j.error==="no es un respaldo") return {res: await fetch(u + (u.includes("?")?"&":"?") + getQs, {redirect:"follow"})};
+  if (j && j.error==="no es un respaldo"){
+    // Script antiguo (versión 6 o anterior): responde, pero solo lee el correo por GET.
+    try { return {res: await fetch(u + (u.includes("?")?"&":"?") + getQs, {redirect:"follow"}), old:true}; }
+    catch(e){ throw {reached:true}; } // el script contestó al POST, así que el enlace está bien: lo que falló fue la lectura del correo
+  }
   return {res:r, body, json:j};
 }
 const keyMsg = () => LS.get("gmailKey") ? "La clave de esta app no coincide con la del script. Si usas la app en otro celular, abre «Clave del script» allá, cópiala y pégala aquí. Si no, toca «Copiar código del script», pégalo en el script y publica una Nueva versión." : "Tu script tiene clave y esta app no la tiene. Abre «Clave del script», pega la clave y toca «Guardar clave pegada».";
@@ -2825,6 +2829,8 @@ async function syncGmail(manual, full){
   if (/\/dev(?:[?#]|$)/.test(u.split("?")[0]+"?")){ if (manual) $("gmState").textContent = "El enlace guardado es el de prueba (/dev). Pega el de «Aplicación web» (termina en /exec) y toca Guardar."; return; }
   // Máximo una revisión automática cada 10 minutos, también si la anterior falló: cada lectura gasta del límite diario de Gmail.
   if (!manual && Date.now() - (LS.get("gmailLast")||0) < 10*60*1000) return;
+  // Tras un fallo, las revisiones automáticas esperan 3 horas: reintentar el año completo cada 10 minutos agota el límite diario de Gmail.
+  if (!manual && Date.now() - (LS.get("gmailFail")||0) < 3*3600*1000) return;
   if (navigator.onLine === false){ if (manual) $("gmState").textContent = "Sin internet. Intenta de nuevo cuando tengas conexión."; return; }
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   LS.set("gmailLast", Date.now());
@@ -2838,7 +2844,9 @@ async function syncGmail(manual, full){
     let res;
     let call;
     try { call = await gmCall(u, {accion:"leer", since}, "since=" + since); res = call.res; }
-    catch(ne){ throw {msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
+    catch(ne){
+      if (ne && ne.reached) throw {msg:"Tu script responde (el enlace está bien), pero falló al leer el correo. Casi siempre es el límite diario de Gmail de Google: se arregla solo mañana. Tu script publicado es una versión antigua: toca «Copiar código del script», pégalo en script.google.com y publica una Nueva versión; así la app te dirá el motivo exacto la próxima vez."};
+      throw {msg:"No pude conectarme con el script. Si en el script aparece «Servicio solicitado demasiadas veces en un mismo día: gmail», es el límite diario de Google: espera hasta mañana y se arregla solo. Si no, revisa dos cosas en script.google.com → Implementar → Gestionar implementaciones: 1) que el enlace guardado aquí sea el de la implementación «Activa» (si archivaste la anterior o creaste una nueva, el enlace cambió: toca Quitar, copia el de la activa y pégalo); 2) que «Quién tiene acceso» diga Cualquier usuario."}; }
     const body = call.json ? call.body : await res.text();
     try { data = call.json || JSON.parse(body); }
     catch(pe){
@@ -2847,6 +2855,8 @@ async function syncGmail(manual, full){
       throw {msg:"El script respondió con un error: " + (em ? em[0].replace(/\s+/g," ").trim() : `código ${res.status}`) + ". Mándale una captura a Claude."};
     }
     if (data.error==="clave"){ LS.set("gmailScriptV", data.v||7); throw {msg: keyMsg()}; }
+    if (data.error && /demasiadas veces|too many times/i.test(data.error)) throw {msg:"Tu script está bien conectado, pero Google cortó la lectura de Gmail por hoy (límite diario). Se arregla solo mañana; no hace falta tocar nada."};
+    if (data.error && data.error!=="no es un respaldo") throw {msg:"El script respondió con un error: " + String(data.error).slice(0,200) + ". Mándale una captura a Claude."};
     if (data.error){ throw {msg:"El script tiene una versión antigua. Pega el código nuevo, toca Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar."}; }
     }
     if (!oauth){ LS.set("gmailScriptV", data.v||1); LS.set("gmailNoKey", !data.clave); try{ renderVer(); }catch(e){} }
@@ -2907,7 +2917,7 @@ async function syncGmail(manual, full){
       if (k===viewMonth) items = list;
     }
     LS.set("gmailSeen", [...seen].slice(-3000)); LS.set("gmailTrasp", [...trasp].slice(-500));
-    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); autoCardPaid(); if (added) afterNewData(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 5);
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); localStorage.removeItem("gastos:gmailFail"); autoCardPaid(); if (added) afterNewData(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 5);
     render(); renderWealth();
     const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
@@ -2920,6 +2930,7 @@ async function syncGmail(manual, full){
     if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det + (tr.length ? " Últimas transferencias: " + tr.join(" | ") : " No llegó ningún aviso de transferencia.");
     if (manual) setTimeout(renderGmail, 90000); else renderGmail();
   }catch(e){
+    if (!oauth) LS.set("gmailFail", Date.now());
     if (manual) $("gmState").textContent = (e && e.msg) || (oauth ? "No pude leer tu correo. Revisa tu conexión e intenta de nuevo." : "No pude leer tu correo. Revisa que el script esté implementado con acceso «Cualquier usuario».");
   } finally { gmBusy = false; }
 }
