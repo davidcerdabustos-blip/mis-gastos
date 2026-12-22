@@ -1,5 +1,5 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
-var VERSION_SCRIPT = 7; // la app muestra este número junto a «Copiar código del script»
+var VERSION_SCRIPT = 8; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:dinero} newer_than:400d';
@@ -125,6 +125,9 @@ function parsear_(m) {
   var body = (m.getPlainBody() || '').replace(/\s+/g, ' ').trim();
   var txt = subj + ' | ' + body;
   if (/dep[oó]sito a plazo/i.test(txt)) return dap_(m);
+  // plata que te mandaron: no es gasto (el aviso también dice «Monto transferido», igual que el de las que haces tú)
+  if (/has recibido (?:una |un )?(?:transferencia|abono|dep[oó]sito)/i.test(body)) return ignorado_(m, 'abono recibido');
+  var giro = /\bgiro\b/i.test(subj) || /se ha realizado un giro/i.test(body);
   var kind = 'gasto';
   var dest = (body.match(/Destino\s*:?\s*Producto\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,40}?)\s*(?:N[°º]|Nro|Numero|Número|Comentario|$)/i) || [])[1] || '';
   if (/rechazad|no (?:se )?pudo (?:ser )?realizar|anulad|revers/i.test(subj + ' ' + body.slice(0, 400))) kind = 'rechazo';
@@ -132,7 +135,7 @@ function parsear_(m) {
   else if (/tarjeta|cr[eé]dito/i.test(dest) || /pago (?:de )?(?:tu |su )?tarjeta/i.test(txt)) kind = 'pagotc';
   else if (/cuenta ?rut|cuenta ?pro|cuenta vista|cuenta corriente|ahorro|chequera/i.test(dest) && !/destinatario|nombre\s*:/i.test(body)) kind = 'traspaso';
   // abonos que recibes no son gasto (pero una transferencia que haces tú, con «Hacia» o «Acabas de realizar», sí)
-  if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt) && !/Hacia\s*:?\s*Nombre|acabas de realizar|monto transferido/i.test(body)) return ignorado_(m, 'parece un abono recibido');
+  if (kind === 'gasto' && /abono|dep[oó]sito|transferencia recibida|te transfiri|recibiste/i.test(txt) && !/compra|cargo|pago/i.test(txt) && !/Hacia\s*:?\s*Nombre|acabas de realizar|monto transferido|transferencia que realizaste/i.test(body)) return ignorado_(m, 'parece un abono recibido');
   var NUM = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2})?|\\d+(?:,\\d{1,2})?)';
   var mm = txt.match(new RegExp('monto transferido\\s*:?\\s*(\\$)?\\s?' + NUM, 'i')) ||
            txt.match(new RegExp('(?:\\bpor|monto(?: total)?:?)\\s*(USD|US\\$|U\\$S|\\$|CLP)?\\s?' + NUM, 'i')) ||
@@ -144,7 +147,8 @@ function parsear_(m) {
   var amount = currency === 'USD' ? Math.round(value * dolar_()) : Math.round(value);
   var merchant = '';
   var holder = ((body.match(/Estimado\(?a?\)?\s*:?\s*([A-ZÁÉÍÓÚÑ ]{5,60}?)(?=\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]|\s*[,:]|$)/) || body.match(/^\s*(?:Hola\s+)?([A-ZÁÉÍÓÚÑ]{2,}(?: [A-ZÁÉÍÓÚÑ]{2,}){1,5})\b/) || [])[1] || '').trim();
-  var hacia = body.match(/Hacia\s*:?\s*Nombre\s*:?\s*(.+?)\s+RUT\b/i);
+  var hacia = body.match(/Hacia\s*:?\s*Nombre\s*:?\s*(.+?)\s+RUT\b/i) ||
+              body.match(/transferencia que realizaste.{0,60}?\d\s*Para\s*:?\s*(.+?)\s*RUT/i); // «Aviso de Transferencia de Fondos»
   if (hacia) {
     var to = hacia[1].trim();
     var hw = holder.toUpperCase().split(/\s+/).filter(function (w) { return w.length > 2; });
@@ -154,10 +158,14 @@ function parsear_(m) {
     // Plata que mandas a tu cuenta Copec Pay es para bencina: se cuenta como gasto de transporte, no como traspaso.
     var banco = (body.match(/Hacia\s*:?.*?Banco\s*:?\s*([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}?)\s+(?:N[°º]|Producto|E-?mail|Comentario|$)/i) || [])[1] || '';
     var coment = (body.match(/Comentario\s*:?\s*([^|]{1,40}?)(?:\s{2,}|$|\s+(?:Operaci|600 ?200|bancoestado))/i) || [])[1] || '';
-    if (/copec/i.test(banco) || /Banco\s*:?\s*Copec|Copec\s*Pay/i.test(body.slice(body.search(/Hacia/i)))) { kind = 'gasto'; merchant = 'Copec Pay' + (coment ? ' (' + coment.trim() + ')' : ' (bencina)'); }
+    if (/copec/i.test(banco) || /Banco\s*:?\s*Copec|Copec\s*Pay/i.test(body.slice(hacia.index))) { kind = 'gasto'; merchant = 'Copec Pay' + (coment ? ' (' + coment.trim() + ')' : ' (bencina)'); }
   }
   var me = !merchant && txt.match(/\ben\s+(.{3,80}?)\s+asociad[oa]/i);
-  if (me) merchant = me[1].replace(/\s+\S*\.(?:com|co|cl|net|io)\S*/ig, '').replace(/\s+(?:CL|CHL|US|USA)$/i, '').trim().slice(0, 40);
+  if (me) merchant = me[1].replace(/\s+por\s+(?:USD|US\$|CLP|\$)\s?[\d.,]+$/i, '').replace(/\s+\S*\.(?:com|co|cl|net|io)\S*/ig, '').replace(/\s+(?:CL|CHL|US|USA)$/i, '').trim().slice(0, 40);
+  if (giro) merchant = 'Giro ' + (!merchant || /redbanc/i.test(merchant) ? 'Redbanc' : 'en ' + merchant) + ' (retiro de efectivo)';
+  // «Comprobante de Pago de Servicios»: luz, agua, etc.
+  var sv = !merchant && /pago de servicios/i.test(subj) && body.match(/\bServicio(?!s)\s*:?\s*([^$|]{2,40}?)\s*\$/);
+  if (sv) merchant = sv[1].trim();
   var mc = !merchant && txt.match(/(?:comercio|establecimiento)\s*:?\s*([^.,;|]{3,40})/i);
   if (mc) merchant = mc[1].replace(/\s+(?:el|con|por|fecha|monto|a las|hora|asociad\w*)\b.*$/i, '').trim();
   if (!merchant) {
@@ -168,7 +176,8 @@ function parsear_(m) {
   var card = (txt.match(/terminada en\s*\**\s*(\d{4})/i) || [])[1] || '';
   var pay = tj ? (/cr/i.test(tj[1]) ? 'credito' : 'debito') : hacia || /Desde\s*:?\s*Producto|con cargo a (?:su |tu )?cuenta|cuenta corriente/i.test(body) ? 'debito' : /cr[eé]dito/i.test(txt) ? 'credito' : (/d[eé]bito|cuentarut|cuenta rut|redcompra|vista|chequera/i.test(txt) ? 'debito' : '');
   var d = m.getDate();
-  var dm = body.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
+  // «Fecha y hora» manda: el comprobante de servicios trae antes la fecha de vencimiento de la cuenta
+  var dm = body.match(/Fecha y hora(?: de TEF)?\s*:?\s*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/i) || body.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\b/);
   if (dm) {
     var y = Number(dm[3]); if (y < 100) y += 2000;
     var cand = new Date(y, Number(dm[2]) - 1, Number(dm[1]), 12);

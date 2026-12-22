@@ -2030,7 +2030,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 90;
+const APP_VER = 91;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2816,7 +2816,7 @@ function gBack(){ // vuelve de Google con #access_token=…
   if (h.get("access_token")){
     const first = LS.get("gmailMode")!=="oauth";
     LS.set("gtok", {t: h.get("access_token"), exp: Date.now() + (Number(h.get("expires_in"))||3600)*1000}); LS.set("gmailMode","oauth");
-    if (first){ LS.set("gmailV", 5); LS.set("gmailSince", Date.now() - 365*86400000); localStorage.removeItem("gastos:gmailLast"); }
+    if (first){ LS.set("gmailV", 6); LS.set("gmailSince", Date.now() - 365*86400000); localStorage.removeItem("gastos:gmailLast"); }
     return true;
   }
   setTimeout(()=>{ try{ show("aju"); $("gmState").textContent = "No se dio el permiso de Google. Toca «Conectar con Google» para intentarlo de nuevo."; }catch(e){} }, 300);
@@ -2876,7 +2876,7 @@ async function readGmailOAuth(since){
   }
   return out;
 }
-const APP_V = APP_VER, SCRIPT_V = 7; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
+const APP_V = APP_VER, SCRIPT_V = 8; // SCRIPT_V = VERSION_SCRIPT de gmail/Code.gs
 // Clave secreta del script de Gmail: la app la crea una vez y la mete en el código que se copia (var CLAVE).
 function gKey(make){
   let k = LS.get("gmailKey");
@@ -2967,6 +2967,20 @@ $("gmSave").onclick = ()=>{
   const v = exec.replace(/[#].*$/,"");
   LS.set("gmailUrl", v); renderGmail(); syncGmail(true);
 };
+// v91: giros en cajero («Notificación de giro») y plata recibida. Se corrige aquí para que funcione también con un script publicado antiguo.
+const GIRO_RE = /\bgiros?\b|cajero|redbanc|retiro de efectivo/i;
+function fixNotice(x){
+  const s = x.subject||"";
+  if (/\bgiro\b/i.test(s) && x.kind!=="ignorado"){
+    x.giro = true;
+    if (!/^Giro /.test(x.merchant||"")){
+      const lugar = (x.merchant||"").replace(/\s+por\s+(?:USD|US\$|CLP|\$)\s?[\d.,]+$/i,"").trim();
+      x.merchant = "Giro " + (!lugar || /redbanc/i.test(lugar) ? "Redbanc" : "en " + lugar) + " (retiro de efectivo)";
+    }
+  }
+  // «Aviso de envío o recepción de dinero» sin destinatario: es plata que te mandaron, no un gasto
+  if (/recepci[oó]n de dinero/i.test(s) && ((x.kind||"gasto")==="gasto" && !x.merchant || x.motivo==="abono recibido")) x.kind = "recibido";
+}
 async function syncGmail(manual, full){
   const oauth = gOn() && LS.get("gmailMode")==="oauth";
   const u = oauth ? "oauth" : LS.get("gmailUrl"); if (!u || gmBusy) return;
@@ -2980,7 +2994,7 @@ async function syncGmail(manual, full){
   gmBusy = true; if (manual) $("gmState").textContent = "Revisando tu correo…";
   LS.set("gmailLast", Date.now());
   try{
-    const rescan = full || LS.get("gmailV")!==5 || !hasData("gmail"); // sin gastos del correo guardados (p. ej. tras borrar los datos del navegador): trae el último año de nuevo
+    const rescan = full || LS.get("gmailV")!==6 || !hasData("gmail"); // sin gastos del correo guardados (p. ej. tras borrar los datos del navegador): trae el último año de nuevo
     if (rescan){ LS.set("gmailSince", Date.now() - 365*86400000); LS.set("gmailSeen", []); }
     const since = LS.get("gmailSince") || (Date.now() - 60*86400000);
     let data;
@@ -3010,9 +3024,12 @@ async function syncGmail(manual, full){
     // si un aviso que antes llegó como traspaso ahora llega como gasto (p. ej. plata a Copec Pay para bencina), se vuelve a considerar
     all.forEach(x=>{ if (x.kind==="gasto" && trasp.has(x.id)){ seen.delete(x.id); trasp.delete(x.id); } });
     all.forEach(x=>{ if (/rechaz|anulad|revers/i.test(x.subject||"")) x.kind = "rechazo"; else if (/entre mis cuentas|traspaso/i.test(x.subject||"") && !/^Copec Pay/i.test(x.merchant||"")) x.kind = "traspaso"; });
-    // traspasos entre cuentas propias y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
+    all.forEach(fixNotice);
+    // la categoría que hayas elegido para los giros con su nombre anterior sigue valiendo con el nuevo
+    if (config.rules["CAJERO REDBANC"] && !config.rules["GIRO REDBANC"]){ config.rules["GIRO REDBANC"] = config.rules["CAJERO REDBANC"]; saveConfig(); }
+    // traspasos entre cuentas propias, plata recibida y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
     let removed = 0, daps = 0;
-    for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo")){
+    for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo" || x.kind==="recibido")){
       seen.add(x.id); if (x.kind==="traspaso") trasp.add(x.id);
       if (x.kind==="pagotc" && x.date && x.date > (LS.get("cardPaid")||"")) LS.set("cardPaid", x.date);
       if (x.kind==="pagotc" && cashMode() && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date||"")){ addCardPayment(x.amount, x.date, "gmail", {gid:x.id}); continue; }
@@ -3045,15 +3062,19 @@ async function syncGmail(manual, full){
         const mg = merged(list);
         if (mg.some(y=>y._g && y.gid===x.id)) return; // ya está, dividido en partes
         const old = list.find(y=>y.gid===x.id);
-        if (old){ // corregir lo que se trajo antes con el formato viejo
+        if (old){ // corregir lo que se trajo antes con el formato viejo (la relectura automática de la v91 solo toca los giros)
+          if (!full && !(x.giro && /por \$|bancoestado/i.test(old.note||""))) return;
           const auto = old.cat===keywordCat(old.note||"");
           old.note = desc.slice(0,60-usd.length)+usd; if (x.pay) old.pay = x.pay; old.amount = x.amount;
           if (auto) old.cat = keywordCat(desc);
           return;
         }
-        if (mg.some(y=>y.date===x.date && y.amount===x.amount)) return;
+        if (mg.some(y=>y.linkGid===x.id)) return; // ya se reconoció en la cartola o en uno anotado a mano
+        // un giro solo se junta con otro giro: que ese día haya una compra por el mismo monto no lo convierte en repetido
+        const same = y => !!x.giro===GIRO_RE.test(y.note||"");
+        if (mg.some(y=>y.date===x.date && y.amount===x.amount && same(y) && !(x.giro && y.gid))) return;
         // ya estaba desde la cartola o anotado a mano (la fecha puede diferir unos días): no se repite
-        const twin = mg.find(y=>y.src!=="gmail" && !isFixSrc(y) && !y.linkGid && y.amount===x.amount && Math.abs(dayDiff(y.date, x.date))<=3);
+        const twin = mg.find(y=>y.src!=="gmail" && !isFixSrc(y) && !y.linkGid && y.amount===x.amount && same(y) && Math.abs(dayDiff(y.date, x.date))<=3);
         if (twin){ if (twin._g) list.forEach(c=>{ if (c.split && c.split.g===twin._g) c.split.orig.linkGid = x.id; }); else twin.linkGid = x.id; return; }
         list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:(desc.slice(0,60-usd.length)+usd), date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
         added++;
@@ -3062,17 +3083,17 @@ async function syncGmail(manual, full){
       if (k===viewMonth) items = list;
     }
     LS.set("gmailSeen", [...seen].slice(-3000)); LS.set("gmailTrasp", [...trasp].slice(-500));
-    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); localStorage.removeItem("gastos:gmailFail"); autoCardPaid(); if (added) afterNewData(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 5);
+    LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); localStorage.removeItem("gastos:gmailFail"); autoCardPaid(); if (added) afterNewData(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 6);
     render(); renderWealth();
-    const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
+    const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos, plata recibida o pagos rechazados)` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
     const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
     const nT = all.filter(x=>x.kind==="traspaso").length;
     const det = ` (el correo devolvió ${all.length} ${all.length===1?"aviso":"avisos"} desde el ${desde}: ${nG} de compras o transferencias, ${nT} entre tus cuentas; app versión ${APP_V}${oauth ? "" : data.v>=SCRIPT_V ? ", script al día" : ". OJO: tu script es una versión antigua, actualízalo con «Copiar código del script»"})`;
     const fmtD = d => { const [y,m,dd] = (d||"").split("-"); return dd ? `${+dd}/${+m}` : "?"; };
-    const tr = all.filter(x=>/transfer|tef\b|dinero/i.test(x.subject||"")).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,8)
-      .map(x=>`${fmtD(x.date)} ${x.amount ? "$"+Number(x.amount).toLocaleString("es-CL") : ""}: ${x.kind==="traspaso" ? "entre tus cuentas" : x.kind==="ignorado" ? "ignorado ("+(x.motivo||"")+")" : x.kind==="gasto" || !x.kind ? "gasto" : x.kind}${x.merchant ? " · "+x.merchant : ""}`);
-    if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det + (tr.length ? " Últimas transferencias: " + tr.join(" | ") : " No llegó ningún aviso de transferencia.");
+    const tr = all.filter(x=>/transfer|tef\b|dinero|giro/i.test(x.subject||"")).sort((a,b)=>(b.date||"").localeCompare(a.date||"")).slice(0,8)
+      .map(x=>`${fmtD(x.date)} ${x.amount ? "$"+Number(x.amount).toLocaleString("es-CL") : ""}: ${x.kind==="traspaso" ? "entre tus cuentas" : x.kind==="recibido" ? "plata recibida (no es gasto)" : x.kind==="ignorado" ? "ignorado ("+(x.motivo||"")+")" : x.kind==="gasto" || !x.kind ? "gasto" : x.kind}${x.merchant ? " · "+x.merchant : ""}`);
+    if (manual) $("gmState").textContent = (msg ? `Listo: ${msg}.` : "Revisado: no hay compras nuevas.") + det + (tr.length ? " Últimas transferencias y giros: " + tr.join(" | ") : " No llegó ningún aviso de transferencia ni de giro.");
     if (manual) setTimeout(renderGmail, 90000); else renderGmail();
   }catch(e){
     if (!oauth) LS.set("gmailFail", Date.now());
