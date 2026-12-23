@@ -450,6 +450,10 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 .incs select{font:inherit;font-size:.82rem;font-weight:600;color:var(--fg);background:var(--sunk);border:1px solid transparent;border-radius:10px;padding:8px 10px;width:100%;min-width:0}
 .incs select.todo{border-color:var(--warn);background:var(--warn-soft)}
 .incs .rm{border:0;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;font-weight:600;padding:8px 0 8px 8px}
+.dvlist{display:grid;gap:8px}
+.dvlist>div{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--sunk);border-radius:10px;padding:8px 12px;font-size:.88rem}
+.dvlist small{display:block;color:var(--muted);font-size:.76rem}
+.dvlist button{border:0;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;font-weight:600;padding:8px 0 8px 8px}
 .incs form{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:12px}
 .incs form :is(input,select){width:100%}
 .incs form .ln{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -921,12 +925,33 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       <div class="field"><label for="fNote">Detalle</label><input id="fNote" maxlength="60" placeholder="Ej: Líder, bencina…"></div>
       <div class="field"><label for="fDate">Fecha</label><input id="fDate" type="date"></div>
     </div>
+    <button type="button" class="btn ghost" id="fBack" hidden>Me devolvieron una parte</button>
     <button type="button" class="btn ghost" id="fSplit" hidden>Dividir en varios gastos</button>
     <p class="err" id="fErr"></p>
     <div class="actions">
       <button type="button" class="btn danger" id="fDel" hidden>Eliminar</button>
       <button type="button" class="btn ghost" id="fCancel">Cancelar</button>
       <button type="submit" class="btn" id="fSave">Guardar</button>
+    </div>
+  </form>
+</div>
+
+<div class="scrim" id="dvScrim" hidden>
+  <form class="sheet" id="dvSheet" role="dialog" aria-modal="true" aria-labelledby="dvTitle" novalidate>
+    <div class="grab"></div>
+    <h3 id="dvTitle">Me devolvieron una parte</h3>
+    <p class="hint" id="dvInfo" style="margin:-6px 0 0"></p>
+    <div id="dvList" class="dvlist" hidden></div>
+    <div class="amount"><span>$</span><input id="dvAmount" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Cuánto te devolvieron"></div>
+    <div class="field"><label>Te lo devolvieron por</label><div class="chips" id="dvPays"></div></div>
+    <div class="field" id="dvIncBox" hidden><label>¿Es una de estas transferencias que ya tienes anotadas?</label><div class="chips" id="dvIncs"></div></div>
+    <div class="field"><label for="dvDate">Fecha en que te devolvieron</label><input id="dvDate" type="date"></div>
+    <div class="spleft ok" id="dvLeft" role="status" aria-live="polite"></div>
+    <p class="hint" id="dvHint" style="margin:0"></p>
+    <p class="err" id="dvErr"></p>
+    <div class="actions">
+      <button type="button" class="btn ghost" id="dvCancel">Cerrar</button>
+      <button type="submit" class="btn" id="dvSave">Restar del gasto</button>
     </div>
   </form>
 </div>
@@ -1143,7 +1168,7 @@ async function queueRefunds(list, pay){
     const ws = new Set(refWords(r.desc)); if (!ws.size) continue;
     // v101: si ya está restada (a mano, por el correo o por un archivo de corrección) no se pregunta, para no restarla dos veces
     const near = [-1,0,1].flatMap(i=>loadMonthLocal(shiftKey(mkey(r.date),i)));
-    if (near.some(x=>x.src==="devol" && x.amount===-r.amount && Math.abs(dayDiff(x.date, r.date))<=7)) continue;
+    if (near.some(x=>x.src==="devol" && !x.of && x.amount===-r.amount && Math.abs(dayDiff(x.date, r.date))<=7)) continue;
     let best = null;
     for (let i=0;i<3;i++){
       const k = shiftKey(mkey(r.date),-i), l = await loadMonth(k);
@@ -1335,7 +1360,7 @@ function saveConfig(){
   if (mode==="db") writeDoc(base()+"/config", config);
 }
 function saveMonth(key, list){
-  realMemo = {};
+  realMemo = {}; backMemo = null;
   monthCache[key] = list;
   LS.set("m-"+key, list);
   if (mode==="db") writeDoc(base()+"/m-"+key, {items:list});
@@ -1410,9 +1435,11 @@ const closeOf = k => { const v = (config.closes||{})[k]; return v>0 ? v : 0; };
 // Si la lista tiene el sueldo (o está completa), el ingreso del mes es la suma; si no, es el sueldo anotado más los otros ingresos de la lista.
 const INC_CATS = {sueldo:"Sueldo", interes:"Intereses", bono:"Bono", devol:"Devolución", tercero:"De personas", otro:"Otro", prestamo:"Préstamo (no cuenta)"};
 const incList = k => (config.incs||{})[k] || [];
+// v101: x.back = cuánto de esa transferencia se restó de un gasto con «Me devolvieron»: esa parte ya no es ingreso
+const incNet = x => Math.max(0, x.a - (x.back||0));
 function incParts(k){
   const l = incList(k); let pay = 0, oth = 0;
-  l.forEach(x=>{ if (x.c==="sueldo") pay += x.a; else if (x.c!=="prestamo") oth += x.a; });
+  l.forEach(x=>{ if (x.c==="sueldo") pay += x.a; else if (x.c!=="prestamo") oth += incNet(x); });
   const full = l.length>0 && (pay>0 || !!(config.incFull||{})[k]);
   return {pay: full ? pay : incFix(k) || config.income || 0, oth, full, n:l.length};
 }
@@ -1443,6 +1470,7 @@ function addIncs(list){
     const y = {id:x.id||uid(), d:x.d, f:String(x.f||"Sin nombre").slice(0,60), a:x.a, c:INC_CATS[x.c] ? x.c : ""};
     config.incs[k] = [...incList(k), y]; used.add(y.id); ids.add(y.id); n++;
   });
+  if (n) linkBacks();
   return n;
 }
 // interés de un depósito a plazo que acaba de vencer (solo los recientes: los antiguos vienen de las cartolas)
@@ -1461,7 +1489,7 @@ function el(tag, attrs, ...kids){
 }
 
 function render(){
-  realMemo = {};
+  realMemo = {}; backMemo = null;
   const [y,m] = viewMonth.split("-").map(Number);
   $("monthLbl").textContent = innerWidth<400 ? `${MONTHS[m-1].slice(0,3)} ${y}` : `${MONTHS[m-1]} ${y}`;
   const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
@@ -1644,7 +1672,7 @@ function itemRow(x, withDate){
     ? el("span",{class:"ic"}, el("b",{}, String(d.getDate())), MONTHS[d.getMonth()].slice(0,3))
     : el("span",{class:"ic",style:`background:${c.color}22;color:${c.color}`}, initials(c.name));
   return el("button",{class:"item",type:"button",onclick:()=>openSheet(x)}, ic,
-    el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, [withDate ? "" : (x.note ? c.name : ""), counts(x) ? payName(x.pay||"debito") : "", SRC_TAG[x.src]||"", x.split ? "parte de "+fmt(x.split.total) : ""].filter(Boolean).join(" · "))),
+    el("span",{class:"tx"}, el("b",{}, x.note || c.name), el("small",{}, x.amount>0 && backSum(x.id) ? `Tu parte: ${fmt(x.amount-backSum(x.id))}` : [withDate ? "" : (x.note ? c.name : ""), counts(x) ? payName(x.pay||"debito") : "", SRC_TAG[x.src]||"", x.split ? "parte de "+fmt(x.split.total) : ""].filter(Boolean).join(" · "))),
     el("span",{class:"v num"}, fmt(x.amount), counts(x) ? null : el("small",{class:"tcp",title:"Compra con tarjeta de crédito: se paga el próximo mes"}, "Tarjeta")));
 }
 // Pagos fijos y cuotas del mes, con su estado: paid (ya está en gastos) | due (por pagar)
@@ -1850,8 +1878,12 @@ $("monthIn").addEventListener("focus", ()=>{ $("monthIn").value = viewMonth; });
 let editing = null, selCat = null, selPay = "debito";
 function openSheet(item){
   if (item && item.split) return openSplit(item);
+  if (item && item.of){ const e = findItem(item.of); if (e) return openBack(e); }
   editing = item || null;
-  $("fSplit").hidden = !item || isFixSrc(item) || !(item.amount>1);
+  const bk = item ? backSum(item.id) : 0;
+  $("fSplit").hidden = !item || isFixSrc(item) || !(item.amount>1) || bk>0;
+  $("fBack").hidden = !item || !(item.amount>1) || item.src==="pagotc";
+  $("fBack").textContent = bk ? `Te devolvieron ${fmt(bk)} · tu parte ${fmt(item.amount-bk)}` : "Me devolvieron una parte";
   $("sheetTitle").textContent = item ? "Editar gasto" : "Anotar gasto";
   $("fAmount").value = item ? dotted(Math.abs(item.amount)) : "";
   $("fNote").value = item ? (item.note||"") : "";
@@ -1929,12 +1961,13 @@ $("sheet").addEventListener("submit",async e=>{
   const amount = digits($("fAmount").value), date = $("fDate").value || todayISO();
   if (!amount){ $("fErr").textContent = "Escribe el monto del gasto."; $("fAmount").focus(); return; }
   if (!selCat){ $("fErr").textContent = "Elige una categoría."; return; }
+  if (editing && amount<backSum(editing.id)){ $("fErr").textContent = `Ya te devolvieron ${fmt(backSum(editing.id))} de este gasto: el monto no puede ser menor.`; return; }
   const key = mkey(date);
   const rec = {id: editing ? editing.id : uid(), amount: editing && editing.amount<0 ? -amount : amount, cat:selCat, pay:selPay, note:$("fNote").value.trim(), date, ts: editing ? (editing.ts||Date.now()) : Date.now()};
   const ncuo = selPay==="credito" ? (+$("fCuotas").value||1) : 1;
   // v95: al editar no se pierde de qué correo o cartola vino (si se perdía, al releer el correo el gasto entraba de nuevo)
   if (editing){
-    ["src","gid","linkGid","fixId","debtId","stmt"].forEach(k=>{ if (editing[k]!=null) rec[k] = editing[k]; });
+    ["src","gid","linkGid","fixId","debtId","stmt","of","rd","xd","incId"].forEach(k=>{ if (editing[k]!=null) rec[k] = editing[k]; });
     if (rec.gid) rec.ed = 1; // lo cambiaste tú: releer el correo no lo pisa
     if (rec.fixId && mkey(editing.date)!==key) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), rec.fixId].slice(-500)); // movido de mes: que no se anote otra vez en el original
   }
@@ -1946,7 +1979,7 @@ $("sheet").addEventListener("submit",async e=>{
   closeSheet();
   if (was && mkey(was.date)!==key) removeFrom(mkey(was.date), was.id);
   const list = (await loadMonth(key)).filter(x=>x.id!==rec.id); list.push(rec);
-  saveMonth(key, list); LS.set("lastPay", selPay);
+  saveMonth(key, list); LS.set("lastPay", selPay); if (was) syncBacks();
   if (key===viewMonth) items = list; else if (was && mkey(was.date)===viewMonth) items = loadMonthLocal(viewMonth);
   render();
   if (!$("viewPat").hidden) renderWealth();
@@ -1957,9 +1990,98 @@ $("fDel").onclick = ()=>{
   if (!b.dataset.armed){ b.dataset.armed="1"; b.textContent="¿Seguro?"; return; }
   if (editing.fixId) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), editing.fixId].slice(-500));
   if (editing.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), editing.gid].slice(-500));
-  const key = mkey(editing.date); const l = removeFrom(key, editing.id);
-  if (key===viewMonth) items = l; closeSheet(); render(); if (!$("viewPat").hidden) renderWealth();
+  backsOf(editing.id).forEach(removeBack);
+  if (editing.of) freeInc(editing);
+  const key = mkey(editing.date); removeFrom(key, editing.id);
+  items = loadMonthLocal(viewMonth); closeSheet(); render(); if (!$("viewPat").hidden) renderWealth();
 };
+
+// ---------- v101: «Me devolvieron una parte» (restaurante, bencina, regalo…) ----------
+// Lo devuelto es un movimiento negativo aparte, src "devol": {of: id del gasto, xd: fecha del gasto, rd: día en que llegó, incId: la transferencia en config.incs}.
+// El gasto conserva su monto, para que el correo y la cartola lo sigan reconociendo. La transferencia enlazada anota en `back` lo que ya no es ingreso.
+// Si la transferencia aparece después (al subir la cartola), linkBacks la enlaza por monto y fecha.
+var backMemo = null;
+function backMap(){
+  if (backMemo) return backMemo;
+  const m = new Map(); monthKeys().forEach(k=>loadMonthLocal(k).forEach(x=>{ if (x.of) m.set(x.of, [...(m.get(x.of)||[]), x]); }));
+  return backMemo = m;
+}
+const backsOf = id => backMap().get(id) || [];
+const backSum = id => backsOf(id).reduce((t,x)=>t-x.amount, 0);
+function findItem(id){ for (const k of monthKeys()){ const x = loadMonthLocal(k).find(z=>z.id===id); if (x) return x; } return null; }
+// Se resta en la categoría y la fecha del gasto. Una compra con tarjeta no suma en el mes (suma el pago de la tarjeta): ahí se resta de la tarjeta, el día en que llegó la plata.
+const backPlace = (e, rd) => e.pay==="credito" && cashMode() ? {cat:cardCat(), date:rd} : {cat:e.cat, date:e.date};
+function putBack(b){ const k = mkey(b.date); saveMonth(k, [...loadMonthLocal(k), b]); }
+function syncBacks(){ // si cambia la categoría o la fecha de un gasto, lo devuelto lo sigue
+  [...backMap()].forEach(([id, bs])=>{ const e = findItem(id); if (!e) return;
+    bs.forEach(b=>{ const p = backPlace(e, b.rd); if (p.cat===b.cat && p.date===b.date && b.xd===e.date) return; removeFrom(mkey(b.date), b.id); putBack({...b, ...p, xd:e.date}); }); });
+  items = loadMonthLocal(viewMonth);
+}
+const findInc = id => Object.values(config.incs||{}).flat().find(x=>x.id===id);
+function useInc(x, v){ x.back = (x.back||0)+v; if (!(x.back>0)) delete x.back; if (v>0 && !x.c) x.c = "devol"; saveConfig(); }
+function freeInc(b){ const x = b.incId && findInc(b.incId); if (x) useInc(x, b.amount); }
+function removeBack(b){ freeInc(b); removeFrom(mkey(b.date), b.id); }
+function setBackInc(b, id){ const k = mkey(b.date); saveMonth(k, loadMonthLocal(k).map(x=>{ if (x.id!==b.id) return x; const {incId, ...o} = x; return id ? {...o, incId:id} : o; })); }
+function unlinkInc(id){ [...backMap().values()].flat().filter(b=>b.incId===id).forEach(b=>setBackInc(b, "")); items = loadMonthLocal(viewMonth); }
+const isShareInc = x => !["sueldo","interes","prestamo"].includes(x.c) && incNet(x)>0;
+function linkBacks(){
+  const free = Object.values(config.incs||{}).flat().filter(isShareInc);
+  [...backMap().values()].flat().filter(b=>!b.incId && b.pay!=="efectivo").forEach(b=>{
+    const x = free.filter(x=>incNet(x)===-b.amount && x.d>=b.xd && dayDiff(b.rd, x.d)<=4).sort((p,q)=>Math.abs(dayDiff(p.d,b.rd))-Math.abs(dayDiff(q.d,b.rd)))[0];
+    if (x){ useInc(x, -b.amount); setBackInc(b, x.id); }
+  });
+  items = loadMonthLocal(viewMonth);
+}
+let dv = null; // {e: gasto, pay, inc: transferencia elegida}
+function openBack(e){
+  dv = {e, pay:"debito", inc:null};
+  $("dvAmount").value = ""; $("dvDate").value = todayISO(); $("dvDate").min = e.date; $("dvDate").max = todayISO(); $("dvErr").textContent = "";
+  renderBack(); $("dvScrim").hidden = false;
+  if (!backsOf(e.id).length) setTimeout(()=>$("dvAmount").focus(), 60);
+}
+function closeBack(){ $("dvScrim").hidden = true; dv = null; }
+function renderBack(){
+  const e = dv.e, bs = backsOf(e.id), day = iso => `${+iso.slice(8)} ${MONTHS[+iso.slice(5,7)-1].slice(0,3)}`;
+  $("dvInfo").textContent = `${e.note || catById(e.cat).name} · ${fmtDate(e.date)} · pagaste ${fmt(e.amount)}.`;
+  $("dvList").hidden = !bs.length;
+  $("dvList").replaceChildren(...bs.map(b=>{ const x = b.incId && findInc(b.incId);
+    return el("div",{}, el("span",{class:"num"}, `Te devolvieron ${fmt(-b.amount)}`, el("small",{}, [day(b.rd), x ? x.f : b.pay==="efectivo" ? "en efectivo" : "por transferencia"].join(" · "))),
+      el("button",{type:"button","aria-label":`Quitar devolución de ${fmt(-b.amount)}`,onclick:()=>{ removeBack(b); items = loadMonthLocal(viewMonth); render(); renderBack(); }}, "Quitar")); }));
+  $("dvPays").replaceChildren(...[["debito","Transferencia"],["efectivo","Efectivo"]].map(([id,t])=>el("button",{type:"button",class:"chip","aria-pressed":String(dv.pay===id),onclick:()=>{ dv.pay = id; if (id==="efectivo") dv.inc = null; renderBack(); }}, t)));
+  const left = e.amount-backSum(e.id);
+  const incs = Object.values(config.incs||{}).flat().filter(x=>isShareInc(x) && x.d>=e.date && dayDiff(e.date, x.d)<=60).sort((a,b)=>a.d.localeCompare(b.d)).slice(0,8);
+  $("dvIncBox").hidden = dv.pay==="efectivo" || !incs.length || left<=0;
+  $("dvIncs").replaceChildren(...incs.map(x=>el("button",{type:"button",class:"chip num","aria-pressed":String(dv.inc===x),onclick:()=>{ dv.inc = dv.inc===x ? null : x; if (dv.inc){ $("dvAmount").value = dotted(Math.min(incNet(x), left)); $("dvDate").value = x.d; } $("dvErr").textContent = ""; renderBack(); }}, `${x.f} · ${fmt(incNet(x))} · ${day(x.d)}`)));
+  $("dvSave").disabled = left<=0;
+  dvLeftUI();
+}
+function dvLeftUI(){
+  const e = dv.e, mine = e.amount-backSum(e.id)-digits($("dvAmount").value), k = mkey($("dvDate").value||todayISO());
+  $("dvLeft").className = "spleft" + (mine<0 ? " bad" : " ok");
+  $("dvLeft").replaceChildren(el("span",{}, mine<0 ? "Es más de lo que pagaste, por" : "Tu parte del gasto queda en"), el("b",{class:"num"}, fmt(Math.abs(mine))));
+  $("dvHint").textContent = dv.pay==="efectivo" ? "" : dv.inc ? "Esa transferencia deja de sumar como ingreso."
+    : incFix(k) && !incList(k).length ? "Ojo: el ingreso que anotaste para ese mes podría incluir esta plata. Si es así, réstala también ahí."
+    : "Cuando esa transferencia aparezca en tu cartola, la app la reconoce por el monto y no la suma como ingreso.";
+}
+$("dvAmount").addEventListener("input",e=>{ e.target.value = dotted(digits(e.target.value)); $("dvErr").textContent = ""; dvLeftUI(); });
+$("dvDate").addEventListener("change", ()=>dvLeftUI());
+$("dvCancel").onclick = closeBack;
+$("dvScrim").addEventListener("click",e=>{ if (e.target===$("dvScrim")) closeBack(); });
+document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("dvScrim").hidden) closeBack(); });
+$("fBack").onclick = ()=>{ const it = editing; if (!it) return; closeSheet(); openBack(it); };
+$("dvSheet").addEventListener("submit",ev=>{
+  ev.preventDefault(); if (!dv) return;
+  const e = dv.e, v = digits($("dvAmount").value), rd = $("dvDate").value || todayISO(), left = e.amount-backSum(e.id);
+  if (!v){ $("dvErr").textContent = "Escribe cuánto te devolvieron."; $("dvAmount").focus(); return; }
+  if (v>left){ $("dvErr").textContent = `No puede ser más que ${fmt(left)}.`; return; }
+  if (rd<e.date || rd>todayISO()){ $("dvErr").textContent = "Revisa la fecha: va entre el día del gasto y hoy."; return; }
+  if (dv.inc && v>incNet(dv.inc)){ $("dvErr").textContent = `Esa transferencia fue de ${fmt(incNet(dv.inc))}.`; return; }
+  const b = {id:uid(), amount:-v, ...backPlace(e, rd), pay:dv.pay, note:("Te devolvieron: "+(e.note || catById(e.cat).name)).slice(0,60), ts:Date.now(), src:"devol", cuoOk:1, of:e.id, xd:e.date, rd};
+  if (dv.inc){ b.incId = dv.inc.id; useInc(dv.inc, v); }
+  putBack(b); if (!b.incId) linkBacks();
+  items = loadMonthLocal(viewMonth); closeBack(); render(); if (!$("viewPat").hidden) renderWealth();
+  setSync(`Listo: resté ${fmt(v)}. Tu parte de ese gasto quedó en ${fmt(left-v)}.`); setTimeout(()=>setSync(""),6000);
+});
 
 // ---------- dividir un gasto (p. ej. una transferencia que pagó varias cosas) ----------
 // Las partes reemplazan al gasto original en la lista del mes; cada parte guarda en split.orig el gasto original
@@ -3645,7 +3767,7 @@ function renderSavings(){
     el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(split ? d.pay : d.inc)), split ? td(d.oth ? n0(d.oth) : "—") : null, td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(closeOf(d.k) ? n0(closeOf(d.k)) : "—") : null)),
       ...(done.length>1 ? [["Total",1],["Prom.",done.length]].map(([t,q])=>el("tr",{class:"tot"}, th(t,"row"), td(n0(sum(split ? "pay" : "inc")/q)), split ? td(n0(sum("oth")/q)) : null, td(n0(sum("spent")/q)), td(n0(tot/q), "sv"+(tot<0?" bad":"")), last ? td("") : null)) : [])))) : null;
   const notes = [rowsT.some(d=>d.live) ? "* Mes en curso, estimado; no entra en el total." : "", rowsT.some(d=>d.part) ? "** Gastos incompletos; no entra en el total." : "",
-    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo. Si alguien te devuelve su parte de un gasto, va en «Otros» y el gasto queda entero: así se cuenta una sola vez." : "",
+    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo. Si alguien te devuelve su parte de un gasto, abre ese gasto y toca «Me devolvieron una parte»: se resta del gasto y deja de sumar como ingreso." : "",
     hasClose ? "«Te quedó» es la plata de todas tus cuentas al cerrar el mes, con los depósitos a plazo." : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
   const clo = el("input",{id:"savClose",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Lo que te quedó al cierre de ${name(cur.k)}`}); clo.value = dotted(closeOf(cur.k));
   clo.addEventListener("input", ()=>{ clo.value = dotted(digits(clo.value)); });
@@ -3681,22 +3803,23 @@ function renderIncs(){
   };
   if (!list.length) kids.push(el("div",{class:"cap"}, `Sin ingresos anotados en ${byYear ? y : mes+" "+y}. Se anotan solos al subir la cartola de tu cuenta, o los agregas aquí.`));
   else {
-    const tot = {}; list.forEach(x=>{ tot[x.c||""] = (tot[x.c||""]||0)+x.a; });
-    const real = Object.entries(tot).filter(([c])=>c!=="prestamo").sort((a,b)=>b[1]-a[1]), max = Math.max(...Object.values(tot));
+    const tot = {}; list.forEach(x=>{ const v = x.c==="prestamo" ? x.a : incNet(x); if (v) tot[x.c||""] = (tot[x.c||""]||0)+v; });
+    const backTx = v => v ? ` · ${fmt(v)} ya restados de un gasto` : "";
+    const real = Object.entries(tot).filter(([c])=>c!=="prestamo").sort((a,b)=>b[1]-a[1]), max = Math.max(1, ...Object.values(tot));
     const bar = (c,v) => el("div",{class:"kind num"+(c==="prestamo"?" no":"")}, el("div",{}, el("span",{}, c ? INC_CATS[c] : "Sin clasificar"), el("b",{}, fmt(v))), el("i",{style:`width:${v/max*100}%`}));
     kids.push(...real.map(([c,v])=>bar(c,v)), tot.prestamo ? bar("prestamo", tot.prestamo) : null);
     const oth = real.filter(([c])=>c!=="sueldo").reduce((s,[,v])=>s+v,0), todo = list.filter(x=>!x.c).length;
     kids.push(el("div",{class:"cap num"}, `Aparte del sueldo ${byYear ? "te han entrado" : "te entraron"} `, el("b",{style:"color:var(--fg)"}, fmt(oth)), ".", todo ? ` ${todo===1 ? "Queda 1 ingreso" : `Quedan ${todo} ingresos`} sin clasificar.` : ""));
     let rows;
     if (byYear){ // una línea por emisor y tipo
-      const gs = []; list.forEach(x=>{ let g = gs.find(g=>g.c===(x.c||"") && (g.f===x.f || sameFrom(g.f, x.f))); if (!g) gs.push(g = {f:x.f, c:x.c||"", xs:[], a:0}); g.xs.push(x); g.a += x.a; if (x.f.length>g.f.length) g.f = x.f; });
+      const gs = []; list.forEach(x=>{ let g = gs.find(g=>g.c===(x.c||"") && (g.f===x.f || sameFrom(g.f, x.f))); if (!g) gs.push(g = {f:x.f, c:x.c||"", xs:[], a:0}); g.xs.push(x); g.a += incNet(x); g.back = (g.back||0) + (x.back||0); if (x.f.length>g.f.length) g.f = x.f; });
       gs.sort((a,b)=>(a.c?1:0)-(b.c?1:0) || b.a-a.a);
       rows = gs.map(g=>{ const ms = [...new Set(g.xs.map(x=>x.d.slice(5,7)))].sort().map(m=>MONTHS[+m-1].slice(0,3));
-        return el("div",{class:"it"}, el("div",{}, el("b",{}, g.f), el("small",{}, `${g.xs.length===1 ? "1 vez" : g.xs.length+" veces"} · ${ms.length>4 ? ms[0]+" a "+ms[ms.length-1] : ms.join(", ")}`)), el("b",{class:"v num"}, fmt(g.a)), catSel(g.xs, g.f)); });
+        return el("div",{class:"it"}, el("div",{}, el("b",{}, g.f), el("small",{}, `${g.xs.length===1 ? "1 vez" : g.xs.length+" veces"} · ${ms.length>4 ? ms[0]+" a "+ms[ms.length-1] : ms.join(", ")}${backTx(g.back)}`)), el("b",{class:"v num"}, fmt(g.a)), catSel(g.xs, g.f)); });
     } else rows = [...list].sort((a,b)=>b.d.localeCompare(a.d)).map(x=>{
       const rm = el("button",{class:"rm",type:"button","aria-label":"Quitar ingreso de "+x.f}, "Quitar");
-      rm.onclick = ()=>{ if (!rm.dataset.armed){ rm.dataset.armed = "1"; rm.textContent = "¿Seguro?"; return; } const m = mkey(x.d); config.incs[m] = incList(m).filter(z=>z.id!==x.id); saveConfig(); render(); };
-      return el("div",{class:"it"}, el("div",{}, el("b",{}, x.f), el("small",{}, `${+x.d.slice(8)} ${MONTHS[+x.d.slice(5,7)-1].slice(0,3)}`)), el("b",{class:"v num"}, fmt(x.a)), catSel([x], x.f), rm); });
+      rm.onclick = ()=>{ if (!rm.dataset.armed){ rm.dataset.armed = "1"; rm.textContent = "¿Seguro?"; return; } const m = mkey(x.d); config.incs[m] = incList(m).filter(z=>z.id!==x.id); saveConfig(); unlinkInc(x.id); render(); };
+      return el("div",{class:"it"}, el("div",{}, el("b",{}, x.f), el("small",{}, `${+x.d.slice(8)} ${MONTHS[+x.d.slice(5,7)-1].slice(0,3)}${backTx(x.back)}`)), el("b",{class:"v num"}, fmt(incNet(x))), catSel([x], x.f), rm); });
     const N = 6; kids.push(...(incAll ? rows : rows.slice(0,N)));
     if (rows.length>N) kids.push(el("button",{class:"linkbtn",type:"button",onclick:()=>{ incAll = !incAll; renderIncs(); }}, incAll ? "Ver menos" : `Ver los ${rows.length}`));
     kids.push(el("div",{class:"cap"}, "Al elegir el tipo, la app lo recuerda para quien te mandó esa plata."));
@@ -3708,7 +3831,7 @@ function renderIncs(){
     const c = el("select",{"aria-label":"Tipo de ingreso"}, ...Object.entries(INC_CATS).map(([v,t])=>el("option",{value:v},t))); c.value = "tercero"; let touched = false;
     c.onchange = ()=>{ touched = true; }; a.oninput = ()=>{ a.value = dotted(digits(a.value)); }; f.oninput = ()=>{ const g = incRule(f.value); if (g && !touched) c.value = g; };
     kids.push(el("form",{onsubmit:e=>{ e.preventDefault(); const v = digits(a.value); if (!f.value.trim()){ f.focus(); return; } if (!v){ a.focus(); return; } if (!d.value){ d.focus(); return; }
-        const m = mkey(d.value); config.incs = config.incs||{}; const x = {id:uid(), d:d.value, f:f.value.trim(), a:v, c:c.value}; config.incs[m] = [...incList(m), x];
+        const m = mkey(d.value); config.incs = config.incs||{}; const x = {id:uid(), d:d.value, f:f.value.trim(), a:v, c:c.value}; config.incs[m] = [...incList(m), x]; linkBacks();
         document.activeElement.blur(); incForm = false; if (touched) setIncCat([x], x.c); else { saveConfig(); render(); } }},
       f, el("div",{class:"ln"}, el("div",{class:"money"}, el("span",{},"$"), a), d), c, el("div",{class:"ln"}, el("button",{class:"btn",type:"submit"},"Guardar"), el("button",{class:"btn ghost",type:"button",onclick:()=>{ incForm = false; renderIncs(); }},"Cancelar"))));
   }
@@ -4140,8 +4263,11 @@ function cashInfo(){
   const today = todayISO(), cur = mkey(today), until = nextPay(s), late = today>until || (today===until && !s.got);
   // cuenta solo lo anotado después de escribir el saldo y con fecha de ese día en adelante: lo anterior ya estaba descontado por el banco
   const later = [], ahead = [];
-  for (let k=mkey(s.d), i=0; i<24 && k<=(mkey(until)>cur ? mkey(until) : cur); i++, k=shiftKey(k,1))
-    monthItems(k).forEach(x=>{ if (!fromAccount(x) || x.date<s.d || (x.ts||0)<=s.ts) return; if (x.date<=today) later.push(x); else if (x.date<=until) ahead.push(x); });
+  for (let k=shiftKey(mkey(s.d),-6), i=0; i<30 && k<=(mkey(until)>cur ? mkey(until) : cur); i++, k=shiftKey(k,1))
+    monthItems(k).forEach(x=>{
+      // v101: lo que te devolvieron vale desde el día en que llegó, aunque se reste en la fecha del gasto
+      if (x.of){ if (fromAccount(x) && x.rd>s.d && x.rd<=today && (x.ts||0)>s.ts) later.push(x); return; }
+      if (!fromAccount(x) || x.date<s.d || (x.ts||0)<=s.ts) return; if (x.date<=today) later.push(x); else if (x.date<=until) ahead.push(x); });
   const expected = s.v - later.reduce((t,x)=>t+x.amount,0);
   const pend = ahead.map(x=>({name:x.note||catById(x.cat).name, amount:x.amount, date:x.date}));
   const aheadIds = new Set(ahead.map(x=>x.id));
