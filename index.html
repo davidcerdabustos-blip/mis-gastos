@@ -1168,7 +1168,7 @@ async function queueRefunds(list, pay){
     const ws = new Set(refWords(r.desc)); if (!ws.size) continue;
     // v101: si ya está restada (a mano, por el correo o por un archivo de corrección) no se pregunta, para no restarla dos veces
     const near = [-1,0,1].flatMap(i=>loadMonthLocal(shiftKey(mkey(r.date),i)));
-    if (near.some(x=>x.src==="devol" && !x.of && x.amount===-r.amount && Math.abs(dayDiff(x.date, r.date))<=7)) continue;
+    if (near.some(x=>x.src==="devol" && !x.of && !x.gen && x.amount===-r.amount && Math.abs(dayDiff(x.date, r.date))<=7)) continue;
     let best = null;
     for (let i=0;i<3;i++){
       const k = shiftKey(mkey(r.date),-i), l = await loadMonth(k);
@@ -1433,13 +1433,15 @@ const incFix = k => { const v = (config.incomes||{})[k]; return v>0 ? v : 0; };
 const closeOf = k => { const v = (config.closes||{})[k]; return v>0 ? v : 0; };
 // v100: ingresos uno por uno, con su origen: config.incs["AAAA-MM"] = [{id, d, f (quién), a (monto), c (tipo)}]. config.incFull[mes] = 1: la lista trae todo lo que entró.
 // Si la lista tiene el sueldo (o está completa), el ingreso del mes es la suma; si no, es el sueldo anotado más los otros ingresos de la lista.
-const INC_CATS = {sueldo:"Sueldo", interes:"Intereses", bono:"Bono", devol:"Devolución", tercero:"De personas", otro:"Otro", prestamo:"Préstamo (no cuenta)"};
+const INC_CATS = {sueldo:"Sueldo", interes:"Intereses", bono:"Bono", devol:"Devolución (se resta del gasto)", tercero:"De personas", otro:"Otro", prestamo:"Préstamo (no cuenta)"};
 const incList = k => (config.incs||{})[k] || [];
 // v101: x.back = cuánto de esa transferencia se restó de un gasto con «Me devolvieron»: esa parte ya no es ingreso
-const incNet = x => Math.max(0, x.a - (x.back||0));
+// Tipo «Devolución»: nada es ingreso. Lo que no está enlazado a un gasto se resta solo con un movimiento negativo (syncGens), así el ahorro no cambia.
+const incAvail = x => Math.max(0, x.a - (x.back||0));
+const incNet = x => x.c==="devol" || x.c==="prestamo" ? 0 : incAvail(x);
 function incParts(k){
   const l = incList(k); let pay = 0, oth = 0;
-  l.forEach(x=>{ if (x.c==="sueldo") pay += x.a; else if (x.c!=="prestamo") oth += incNet(x); });
+  l.forEach(x=>{ if (x.c==="sueldo") pay += x.a; else oth += incNet(x); });
   const full = l.length>0 && (pay>0 || !!(config.incFull||{})[k]);
   return {pay: full ? pay : incFix(k) || config.income || 0, oth, full, n:l.length};
 }
@@ -1470,7 +1472,7 @@ function addIncs(list){
     const y = {id:x.id||uid(), d:x.d, f:String(x.f||"Sin nombre").slice(0,60), a:x.a, c:INC_CATS[x.c] ? x.c : ""};
     config.incs[k] = [...incList(k), y]; used.add(y.id); ids.add(y.id); n++;
   });
-  if (n) linkBacks();
+  if (n){ linkBacks(); syncGens(); }
   return n;
 }
 // interés de un depósito a plazo que acaba de vencer (solo los recientes: los antiguos vienen de las cartolas)
@@ -1967,7 +1969,7 @@ $("sheet").addEventListener("submit",async e=>{
   const ncuo = selPay==="credito" ? (+$("fCuotas").value||1) : 1;
   // v95: al editar no se pierde de qué correo o cartola vino (si se perdía, al releer el correo el gasto entraba de nuevo)
   if (editing){
-    ["src","gid","linkGid","fixId","debtId","stmt","of","rd","xd","incId"].forEach(k=>{ if (editing[k]!=null) rec[k] = editing[k]; });
+    ["src","gid","linkGid","fixId","debtId","stmt","of","rd","xd","incId","gen"].forEach(k=>{ if (editing[k]!=null) rec[k] = editing[k]; });
     if (rec.gid) rec.ed = 1; // lo cambiaste tú: releer el correo no lo pisa
     if (rec.fixId && mkey(editing.date)!==key) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), rec.fixId].slice(-500)); // movido de mes: que no se anote otra vez en el original
   }
@@ -1979,7 +1981,7 @@ $("sheet").addEventListener("submit",async e=>{
   closeSheet();
   if (was && mkey(was.date)!==key) removeFrom(mkey(was.date), was.id);
   const list = (await loadMonth(key)).filter(x=>x.id!==rec.id); list.push(rec);
-  saveMonth(key, list); LS.set("lastPay", selPay); if (was) syncBacks();
+  saveMonth(key, list); LS.set("lastPay", selPay); if (was){ syncBacks(); if (was.gen) syncGens(); }
   if (key===viewMonth) items = list; else if (was && mkey(was.date)===viewMonth) items = loadMonthLocal(viewMonth);
   render();
   if (!$("viewPat").hidden) renderWealth();
@@ -1992,8 +1994,9 @@ $("fDel").onclick = ()=>{
   if (editing.gid) LS.set("gmailDeleted", [...(LS.get("gmailDeleted")||[]), editing.gid].slice(-500));
   backsOf(editing.id).forEach(removeBack);
   if (editing.of) freeInc(editing);
-  const key = mkey(editing.date); removeFrom(key, editing.id);
-  items = loadMonthLocal(viewMonth); closeSheet(); render(); if (!$("viewPat").hidden) renderWealth();
+  if (editing.gen){ const x = findInc(editing.incId); if (x){ x.c = "tercero"; saveConfig(); } } // si la borras, esa plata vuelve a contar como ingreso
+  const key = mkey(editing.date); removeFrom(key, editing.id); syncGens();
+  closeSheet(); render(); if (!$("viewPat").hidden) renderWealth();
 };
 
 // ---------- v101: «Me devolvieron una parte» (restaurante, bencina, regalo…) ----------
@@ -2018,18 +2021,36 @@ function syncBacks(){ // si cambia la categoría o la fecha de un gasto, lo devu
   items = loadMonthLocal(viewMonth);
 }
 const findInc = id => Object.values(config.incs||{}).flat().find(x=>x.id===id);
-function useInc(x, v){ x.back = (x.back||0)+v; if (!(x.back>0)) delete x.back; if (v>0 && !x.c) x.c = "devol"; saveConfig(); }
+function useInc(x, v){ x.back = (x.back||0)+v; if (!(x.back>0)) delete x.back; if (v>0 && !x.c && !incAvail(x)) x.c = "devol"; saveConfig(); }
 function freeInc(b){ const x = b.incId && findInc(b.incId); if (x) useInc(x, b.amount); }
 function removeBack(b){ freeInc(b); removeFrom(mkey(b.date), b.id); }
 function setBackInc(b, id){ const k = mkey(b.date); saveMonth(k, loadMonthLocal(k).map(x=>{ if (x.id!==b.id) return x; const {incId, ...o} = x; return id ? {...o, incId:id} : o; })); }
 function unlinkInc(id){ [...backMap().values()].flat().filter(b=>b.incId===id).forEach(b=>setBackInc(b, "")); items = loadMonthLocal(viewMonth); }
-const isShareInc = x => !["sueldo","interes","prestamo"].includes(x.c) && incNet(x)>0;
+const isShareInc = x => !["sueldo","interes","prestamo"].includes(x.c) && incAvail(x)>0;
 function linkBacks(){
   const free = Object.values(config.incs||{}).flat().filter(isShareInc);
   [...backMap().values()].flat().filter(b=>!b.incId && b.pay!=="efectivo").forEach(b=>{
-    const x = free.filter(x=>incNet(x)===-b.amount && x.d>=b.xd && dayDiff(b.rd, x.d)<=4).sort((p,q)=>Math.abs(dayDiff(p.d,b.rd))-Math.abs(dayDiff(q.d,b.rd)))[0];
+    const x = free.filter(x=>incAvail(x)===-b.amount && x.d>=b.xd && dayDiff(b.rd, x.d)<=4).sort((p,q)=>Math.abs(dayDiff(p.d,b.rd))-Math.abs(dayDiff(q.d,b.rd)))[0];
     if (x){ useInc(x, -b.amount); setBackInc(b, x.id); }
   });
+  items = loadMonthLocal(viewMonth);
+}
+// Devoluciones sin un gasto elegido: un movimiento negativo (gen:1, incId) en la categoría «Devoluciones», el día en que llegó la plata.
+// Al enlazar esa transferencia con un gasto, este baja o desaparece. Si le cambias la categoría, se respeta.
+function devolCat(){
+  let c = config.cats.find(c=>c.id==="devoluciones") || config.cats.find(c=>/^devoluci/i.test(c.name));
+  if (!c){ c = {id:"devoluciones", name:"Devoluciones", color:"#5E8C31", budget:0}; config.cats.push(c); saveConfig(); }
+  return c.id;
+}
+function syncGens(){
+  const incs = new Map(Object.values(config.incs||{}).flat().map(x=>[x.id, x])), have = new Set(), touch = {};
+  const want = x => x && x.c==="devol" ? incAvail(x) : 0, get = k => touch[k] || loadMonthLocal(k);
+  monthKeys().forEach(k=>{ const l = loadMonthLocal(k); if (!l.some(y=>y.gen)) return; let ch = false;
+    const o = l.flatMap(y=>{ if (!y.gen) return [y]; const v = want(incs.get(y.incId)); if (!v || have.has(y.incId)){ ch = true; return []; } have.add(y.incId); if (y.amount===-v) return [y]; ch = true; return [{...y, amount:-v}]; });
+    if (ch) touch[k] = o; });
+  let i = 0; incs.forEach(x=>{ const v = want(x); if (!v || have.has(x.id)) return; const k = mkey(x.d);
+    touch[k] = [...get(k), {id:uid()+(i++), amount:-v, cat:devolCat(), pay:"debito", note:("Devolución de "+x.f).slice(0,60), date:x.d, ts:Date.now(), src:"devol", cuoOk:1, gen:1, incId:x.id}]; });
+  Object.keys(touch).forEach(k=>saveMonth(k, touch[k]));
   items = loadMonthLocal(viewMonth);
 }
 let dv = null; // {e: gasto, pay, inc: transferencia elegida}
@@ -2046,12 +2067,12 @@ function renderBack(){
   $("dvList").hidden = !bs.length;
   $("dvList").replaceChildren(...bs.map(b=>{ const x = b.incId && findInc(b.incId);
     return el("div",{}, el("span",{class:"num"}, `Te devolvieron ${fmt(-b.amount)}`, el("small",{}, [day(b.rd), x ? x.f : b.pay==="efectivo" ? "en efectivo" : "por transferencia"].join(" · "))),
-      el("button",{type:"button","aria-label":`Quitar devolución de ${fmt(-b.amount)}`,onclick:()=>{ removeBack(b); items = loadMonthLocal(viewMonth); render(); renderBack(); }}, "Quitar")); }));
+      el("button",{type:"button","aria-label":`Quitar devolución de ${fmt(-b.amount)}`,onclick:()=>{ removeBack(b); syncGens(); render(); renderBack(); }}, "Quitar")); }));
   $("dvPays").replaceChildren(...[["debito","Transferencia"],["efectivo","Efectivo"]].map(([id,t])=>el("button",{type:"button",class:"chip","aria-pressed":String(dv.pay===id),onclick:()=>{ dv.pay = id; if (id==="efectivo") dv.inc = null; renderBack(); }}, t)));
   const left = e.amount-backSum(e.id);
   const incs = Object.values(config.incs||{}).flat().filter(x=>isShareInc(x) && x.d>=e.date && dayDiff(e.date, x.d)<=60).sort((a,b)=>a.d.localeCompare(b.d)).slice(0,8);
   $("dvIncBox").hidden = dv.pay==="efectivo" || !incs.length || left<=0;
-  $("dvIncs").replaceChildren(...incs.map(x=>el("button",{type:"button",class:"chip num","aria-pressed":String(dv.inc===x),onclick:()=>{ dv.inc = dv.inc===x ? null : x; if (dv.inc){ $("dvAmount").value = dotted(Math.min(incNet(x), left)); $("dvDate").value = x.d; } $("dvErr").textContent = ""; renderBack(); }}, `${x.f} · ${fmt(incNet(x))} · ${day(x.d)}`)));
+  $("dvIncs").replaceChildren(...incs.map(x=>el("button",{type:"button",class:"chip num","aria-pressed":String(dv.inc===x),onclick:()=>{ dv.inc = dv.inc===x ? null : x; if (dv.inc){ $("dvAmount").value = dotted(Math.min(incAvail(x), left)); $("dvDate").value = x.d; } $("dvErr").textContent = ""; renderBack(); }}, `${x.f} · ${fmt(incAvail(x))} · ${day(x.d)}`)));
   $("dvSave").disabled = left<=0;
   dvLeftUI();
 }
@@ -2075,10 +2096,10 @@ $("dvSheet").addEventListener("submit",ev=>{
   if (!v){ $("dvErr").textContent = "Escribe cuánto te devolvieron."; $("dvAmount").focus(); return; }
   if (v>left){ $("dvErr").textContent = `No puede ser más que ${fmt(left)}.`; return; }
   if (rd<e.date || rd>todayISO()){ $("dvErr").textContent = "Revisa la fecha: va entre el día del gasto y hoy."; return; }
-  if (dv.inc && v>incNet(dv.inc)){ $("dvErr").textContent = `Esa transferencia fue de ${fmt(incNet(dv.inc))}.`; return; }
+  if (dv.inc && v>incAvail(dv.inc)){ $("dvErr").textContent = `Esa transferencia fue de ${fmt(incAvail(dv.inc))}.`; return; }
   const b = {id:uid(), amount:-v, ...backPlace(e, rd), pay:dv.pay, note:("Te devolvieron: "+(e.note || catById(e.cat).name)).slice(0,60), ts:Date.now(), src:"devol", cuoOk:1, of:e.id, xd:e.date, rd};
   if (dv.inc){ b.incId = dv.inc.id; useInc(dv.inc, v); }
-  putBack(b); if (!b.incId) linkBacks();
+  putBack(b); if (!b.incId) linkBacks(); syncGens();
   items = loadMonthLocal(viewMonth); closeBack(); render(); if (!$("viewPat").hidden) renderWealth();
   setSync(`Listo: resté ${fmt(v)}. Tu parte de ese gasto quedó en ${fmt(left-v)}.`); setTimeout(()=>setSync(""),6000);
 });
@@ -3060,13 +3081,26 @@ function applyCorrection(d){
   let cls = 0;
   Object.entries(d.closes||{}).forEach(([k,v])=>{ const old = closeOf(k); if (!/^\d{4}-\d{2}$/.test(k) || old===v || !(v>=0)) return; config.closes = config.closes||{}; (undo.closes = undo.closes||{})[k] = old; if (v>0) config.closes[k] = v; else delete config.closes[k]; cls++; });
   const ni = addIncs(Object.values(d.incs||{}).flat());
+  // v101: incForce = además cambia el tipo de los ingresos que ya estaban (por id, o por monto y fecha)
+  let nc = 0;
+  if (d.incForce){
+    const all = Object.values(config.incs||{}).flat(), used = new Set(), was = {};
+    const src = Object.values(d.incs||{}).flat(), hit = new Map(src.map(x=>[x, all.find(y=>y.id===x.id)])); hit.forEach(y=>y && used.add(y.id));
+    src.forEach(x=>{
+      const y = hit.get(x) || all.find(y=>!used.has(y.id) && y.a===x.a && Math.abs(dayDiff(y.d,x.d))<=3); if (!y) return; used.add(y.id);
+      if ((y.c||"")===(x.c||"")) return; const k = mkey(y.d); (was[k] = was[k]||[]).push({...y}); y.c = INC_CATS[x.c] ? x.c : ""; nc++;
+    });
+    if (nc) Object.assign(undo, {incs:was, incForce:1});
+  }
+  if (Array.isArray(d.incRules) && JSON.stringify(d.incRules)!==JSON.stringify(config.incRules||[])){ undo.incRules = config.incRules||[]; config.incRules = d.deshacer ? d.incRules : [...(config.incRules||[]).filter(r=>!d.incRules.some(n=>sameFrom(n.f, r.f))), ...d.incRules]; if (!nc) nc = -1; }
+  if (nc){ saveConfig(); linkBacks(); syncGens(); }
   if (ni){ config.incFull = Object.assign({}, config.incFull); (d.incFull||[]).forEach(k=>{ config.incFull[k] = 1; }); if (d.ownFull) config.ownFull = d.ownFull; }
   if (inc || cls || ni) saveConfig();
   const gone = LS.get("gmailDeleted")||[], more = (d.gone||[]).filter(g=>!gone.includes(g)), less = new Set(d.ungone||[]);
   undo.ungone = more; LS.set("gmailDeleted", [...gone.filter(g=>!less.has(g)), ...more].slice(-500));
-  if (!(n.del+n.patch+n.add+inc+cls+ni)) return null;
+  if (!(n.del+n.patch+n.add+inc+cls+ni) && nc<1) return null;
   items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings(); try{ renderWealth(); }catch(e){}
-  return {n, inc, cls, ni, undo};
+  return {n, inc, cls, ni, nc:Math.max(0,nc), undo};
 }
 function renderUndo(){ $("bkUndo").hidden = !LS.get("fixUndo"); }
 $("bkUndo").onclick = ()=>{
@@ -3120,7 +3154,7 @@ $("bkFile").addEventListener("change", async e=>{
       const r = applyCorrection(d);
       if (r && r.n.del+r.n.patch+r.n.add+r.inc){ LS.set("fixUndo", r.undo); renderUndo(); } // solo cierres: no pisa el deshacer de una corrección mayor
       const pl = (n,a,b) => `${n} ${n===1?a:b}`;
-      $("bkState").textContent = r && (r.cls || r.ni) && !(r.n.del+r.n.patch+r.n.add+r.inc) ? `Listo: anoté ${[r.ni ? pl(r.ni,"ingreso","ingresos") : "", r.cls ? "cuánto te quedó al cierre de "+pl(r.cls,"mes","meses") : ""].filter(Boolean).join(" y ")}. Míralo en Análisis.` : r ? `Corrección lista: quité ${pl(r.n.del,"movimiento","movimientos")}, corregí ${r.n.patch}, agregué ${r.n.add} y puse el ingreso real de ${pl(r.inc,"mes","meses")}.` : "Esa corrección ya estaba aplicada: no cambié nada.";
+      $("bkState").textContent = r && (r.cls || r.ni || r.nc) && !(r.n.del+r.n.patch+r.n.add+r.inc) ? `Listo: anoté ${[r.ni ? pl(r.ni,"ingreso","ingresos") : "", r.cls ? "cuánto te quedó al cierre de "+pl(r.cls,"mes","meses") : "", r.nc ? "el tipo de "+pl(r.nc,"ingreso","ingresos")+" que ya tenías" : ""].filter(Boolean).join(" y ")}. Míralo en Análisis.` : r ? `Corrección lista: quité ${pl(r.n.del,"movimiento","movimientos")}, corregí ${r.n.patch}, agregué ${r.n.add} y puse el ingreso real de ${pl(r.inc,"mes","meses")}.` : "Esa corrección ya estaba aplicada: no cambié nada.";
       e.target.value = ""; return;
     }
     const n = restoreData(d);
@@ -3767,7 +3801,7 @@ function renderSavings(){
     el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(split ? d.pay : d.inc)), split ? td(d.oth ? n0(d.oth) : "—") : null, td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(closeOf(d.k) ? n0(closeOf(d.k)) : "—") : null)),
       ...(done.length>1 ? [["Total",1],["Prom.",done.length]].map(([t,q])=>el("tr",{class:"tot"}, th(t,"row"), td(n0(sum(split ? "pay" : "inc")/q)), split ? td(n0(sum("oth")/q)) : null, td(n0(sum("spent")/q)), td(n0(tot/q), "sv"+(tot<0?" bad":"")), last ? td("") : null)) : [])))) : null;
   const notes = [rowsT.some(d=>d.live) ? "* Mes en curso, estimado; no entra en el total." : "", rowsT.some(d=>d.part) ? "** Gastos incompletos; no entra en el total." : "",
-    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo. Si alguien te devuelve su parte de un gasto, abre ese gasto y toca «Me devolvieron una parte»: se resta del gasto y deja de sumar como ingreso." : "",
+    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo. Si alguien te devuelve su parte de un gasto, abre ese gasto y toca «Me devolvieron una parte», o elige «Devolución» en la lista de abajo: se resta del gasto y deja de sumar como ingreso." : "",
     hasClose ? "«Te quedó» es la plata de todas tus cuentas al cerrar el mes, con los depósitos a plazo." : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
   const clo = el("input",{id:"savClose",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Lo que te quedó al cierre de ${name(cur.k)}`}); clo.value = dotted(closeOf(cur.k));
   clo.addEventListener("input", ()=>{ clo.value = dotted(digits(clo.value)); });
@@ -3790,8 +3824,9 @@ let incView = "año", incAll = false, incForm = false;
 function setIncCat(list, c){ // cambia el tipo y lo recuerda para ese emisor (el sueldo se reconoce por el monto)
   list.forEach(x=>{ x.c = c; });
   if (c!=="sueldo"){ const f = list[0].f; config.incRules = [...(config.incRules||[]).filter(r=>!sameFrom(r.f, f)), ...(c ? [{f, c}] : [])]; }
-  saveConfig(); render();
+  saveConfig(); syncGens(); render();
 }
+const NO_INC = ["prestamo","devol"], incShow = x => NO_INC.includes(x.c) ? x.a : incNet(x);
 function renderIncs(){
   const box = $("incBox"); if (box.contains(document.activeElement) && /^(INPUT)$/.test(document.activeElement.tagName)) return;
   const k = savSel || viewMonth, y = k.slice(0,4), mes = MONTHS[+k.slice(5)-1], byYear = incView==="año";
@@ -3803,26 +3838,26 @@ function renderIncs(){
   };
   if (!list.length) kids.push(el("div",{class:"cap"}, `Sin ingresos anotados en ${byYear ? y : mes+" "+y}. Se anotan solos al subir la cartola de tu cuenta, o los agregas aquí.`));
   else {
-    const tot = {}; list.forEach(x=>{ const v = x.c==="prestamo" ? x.a : incNet(x); if (v) tot[x.c||""] = (tot[x.c||""]||0)+v; });
-    const backTx = v => v ? ` · ${fmt(v)} ya restados de un gasto` : "";
-    const real = Object.entries(tot).filter(([c])=>c!=="prestamo").sort((a,b)=>b[1]-a[1]), max = Math.max(1, ...Object.values(tot));
-    const bar = (c,v) => el("div",{class:"kind num"+(c==="prestamo"?" no":"")}, el("div",{}, el("span",{}, c ? INC_CATS[c] : "Sin clasificar"), el("b",{}, fmt(v))), el("i",{style:`width:${v/max*100}%`}));
-    kids.push(...real.map(([c,v])=>bar(c,v)), tot.prestamo ? bar("prestamo", tot.prestamo) : null);
+    const tot = {}; list.forEach(x=>{ const v = incShow(x); if (v) tot[x.c||""] = (tot[x.c||""]||0)+v; });
+    const backTx = (v,c) => c==="devol" ? " · restado de tus gastos" : v ? ` · ${fmt(v)} ya restados de un gasto` : "";
+    const real = Object.entries(tot).filter(([c])=>!NO_INC.includes(c)).sort((a,b)=>b[1]-a[1]), max = Math.max(1, ...Object.values(tot));
+    const bar = (c,v) => el("div",{class:"kind num"+(NO_INC.includes(c)?" no":"")}, el("div",{}, el("span",{}, c ? INC_CATS[c] : "Sin clasificar"), el("b",{}, fmt(v))), el("i",{style:`width:${v/max*100}%`}));
+    kids.push(...real.map(([c,v])=>bar(c,v)), ...NO_INC.map(c=>tot[c] ? bar(c, tot[c]) : null));
     const oth = real.filter(([c])=>c!=="sueldo").reduce((s,[,v])=>s+v,0), todo = list.filter(x=>!x.c).length;
     kids.push(el("div",{class:"cap num"}, `Aparte del sueldo ${byYear ? "te han entrado" : "te entraron"} `, el("b",{style:"color:var(--fg)"}, fmt(oth)), ".", todo ? ` ${todo===1 ? "Queda 1 ingreso" : `Quedan ${todo} ingresos`} sin clasificar.` : ""));
     let rows;
     if (byYear){ // una línea por emisor y tipo
-      const gs = []; list.forEach(x=>{ let g = gs.find(g=>g.c===(x.c||"") && (g.f===x.f || sameFrom(g.f, x.f))); if (!g) gs.push(g = {f:x.f, c:x.c||"", xs:[], a:0}); g.xs.push(x); g.a += incNet(x); g.back = (g.back||0) + (x.back||0); if (x.f.length>g.f.length) g.f = x.f; });
+      const gs = []; list.forEach(x=>{ let g = gs.find(g=>g.c===(x.c||"") && (g.f===x.f || sameFrom(g.f, x.f))); if (!g) gs.push(g = {f:x.f, c:x.c||"", xs:[], a:0}); g.xs.push(x); g.a += incShow(x); g.back = (g.back||0) + (x.back||0); if (x.f.length>g.f.length) g.f = x.f; });
       gs.sort((a,b)=>(a.c?1:0)-(b.c?1:0) || b.a-a.a);
       rows = gs.map(g=>{ const ms = [...new Set(g.xs.map(x=>x.d.slice(5,7)))].sort().map(m=>MONTHS[+m-1].slice(0,3));
-        return el("div",{class:"it"}, el("div",{}, el("b",{}, g.f), el("small",{}, `${g.xs.length===1 ? "1 vez" : g.xs.length+" veces"} · ${ms.length>4 ? ms[0]+" a "+ms[ms.length-1] : ms.join(", ")}${backTx(g.back)}`)), el("b",{class:"v num"}, fmt(g.a)), catSel(g.xs, g.f)); });
+        return el("div",{class:"it"}, el("div",{}, el("b",{}, g.f), el("small",{}, `${g.xs.length===1 ? "1 vez" : g.xs.length+" veces"} · ${ms.length>4 ? ms[0]+" a "+ms[ms.length-1] : ms.join(", ")}${backTx(g.back, g.c)}`)), el("b",{class:"v num"}, fmt(g.a)), catSel(g.xs, g.f)); });
     } else rows = [...list].sort((a,b)=>b.d.localeCompare(a.d)).map(x=>{
       const rm = el("button",{class:"rm",type:"button","aria-label":"Quitar ingreso de "+x.f}, "Quitar");
-      rm.onclick = ()=>{ if (!rm.dataset.armed){ rm.dataset.armed = "1"; rm.textContent = "¿Seguro?"; return; } const m = mkey(x.d); config.incs[m] = incList(m).filter(z=>z.id!==x.id); saveConfig(); unlinkInc(x.id); render(); };
-      return el("div",{class:"it"}, el("div",{}, el("b",{}, x.f), el("small",{}, `${+x.d.slice(8)} ${MONTHS[+x.d.slice(5,7)-1].slice(0,3)}${backTx(x.back)}`)), el("b",{class:"v num"}, fmt(incNet(x))), catSel([x], x.f), rm); });
+      rm.onclick = ()=>{ if (!rm.dataset.armed){ rm.dataset.armed = "1"; rm.textContent = "¿Seguro?"; return; } const m = mkey(x.d); config.incs[m] = incList(m).filter(z=>z.id!==x.id); saveConfig(); unlinkInc(x.id); syncGens(); render(); };
+      return el("div",{class:"it"}, el("div",{}, el("b",{}, x.f), el("small",{}, `${+x.d.slice(8)} ${MONTHS[+x.d.slice(5,7)-1].slice(0,3)}${backTx(x.back, x.c)}`)), el("b",{class:"v num"}, fmt(incShow(x))), catSel([x], x.f), rm); });
     const N = 6; kids.push(...(incAll ? rows : rows.slice(0,N)));
     if (rows.length>N) kids.push(el("button",{class:"linkbtn",type:"button",onclick:()=>{ incAll = !incAll; renderIncs(); }}, incAll ? "Ver menos" : `Ver los ${rows.length}`));
-    kids.push(el("div",{class:"cap"}, "Al elegir el tipo, la app lo recuerda para quien te mandó esa plata."));
+    kids.push(el("div",{class:"cap"}, "Al elegir el tipo, la app lo recuerda para quien te mandó esa plata. Si es una devolución de un gasto que tienes anotado, puedes abrir ese gasto y elegirla ahí: así se resta en su categoría."));
   }
   if (!incForm) kids.push(el("button",{class:"btn ghost",type:"button",onclick:()=>{ incForm = true; renderIncs(); $("incF").focus(); }}, "Agregar un ingreso"));
   else {
@@ -3831,7 +3866,7 @@ function renderIncs(){
     const c = el("select",{"aria-label":"Tipo de ingreso"}, ...Object.entries(INC_CATS).map(([v,t])=>el("option",{value:v},t))); c.value = "tercero"; let touched = false;
     c.onchange = ()=>{ touched = true; }; a.oninput = ()=>{ a.value = dotted(digits(a.value)); }; f.oninput = ()=>{ const g = incRule(f.value); if (g && !touched) c.value = g; };
     kids.push(el("form",{onsubmit:e=>{ e.preventDefault(); const v = digits(a.value); if (!f.value.trim()){ f.focus(); return; } if (!v){ a.focus(); return; } if (!d.value){ d.focus(); return; }
-        const m = mkey(d.value); config.incs = config.incs||{}; const x = {id:uid(), d:d.value, f:f.value.trim(), a:v, c:c.value}; config.incs[m] = [...incList(m), x]; linkBacks();
+        const m = mkey(d.value); config.incs = config.incs||{}; const x = {id:uid(), d:d.value, f:f.value.trim(), a:v, c:c.value}; config.incs[m] = [...incList(m), x]; linkBacks(); syncGens();
         document.activeElement.blur(); incForm = false; if (touched) setIncCat([x], x.c); else { saveConfig(); render(); } }},
       f, el("div",{class:"ln"}, el("div",{class:"money"}, el("span",{},"$"), a), d), c, el("div",{class:"ln"}, el("button",{class:"btn",type:"submit"},"Guardar"), el("button",{class:"btn ghost",type:"button",onclick:()=>{ incForm = false; renderIncs(); }},"Cancelar"))));
   }
