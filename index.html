@@ -554,7 +554,25 @@ html.priv .sav :is(.big2,.cap,.vl,.incr input:not(:focus)){filter:blur(7px);tran
 .ant .antr .tx b{font-weight:700;font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ant .antr .tx small{color:var(--muted);font-size:.76rem}
 .ant .antr .v{font-weight:700;font-size:.9rem}
-html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant .big2,.ant .gs,.ant .v){filter:blur(7px);transition:filter .2s}
+html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant .big2,.ant .gs,.ant .v,.ant .vl,.ant .cap,.ant .money input:not(:focus),.antl small){filter:blur(7px);transition:filter .2s}
+/* Control de gastos hormiga (v106) */
+.ant{grid-template-columns:minmax(0,1fr)}
+.ant .cmp{border:0;padding:0;margin:0;background:transparent}
+.ant .chart{height:130px;gap:6px}
+.ant .cap::first-letter{text-transform:uppercase}
+.ant .lbls{gap:6px}
+.ant .goalln{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--fg);opacity:.45;pointer-events:none}
+.ant .cap{font-size:.84rem}
+.ant .seg{grid-template-columns:1fr 1fr}
+.ant .antd{display:grid;gap:6px;padding:0 4px 4px}
+.ant .antd .mrw{display:flex;justify-content:space-between;font-size:.84rem;text-transform:capitalize}
+.ant .antd .mini{justify-self:start;min-height:36px;margin:0}
+.ant .set{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+.ant .setr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.88rem;font-weight:600}
+.antl{display:grid;gap:7px;width:100%;margin-top:10px;text-align:left;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;border-radius:14px;padding:11px 14px}
+.antl .t{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.antl b{font-size:.9rem}
+.antl small{color:var(--muted);font-size:.8rem}
 /* Plata en la cuenta (v97) */
 .cash .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
 .cash .two>div{display:grid;gap:4px;min-width:0}
@@ -644,6 +662,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       <div class="alerts" id="alertBox" hidden></div>
     </section>
     <section class="goal wk" id="weekBox" hidden aria-label="Esta semana"></section>
+    <button class="antl" id="antLine" type="button" hidden></button>
     <div class="sync" id="sync"></div>
 
     <h2>Por categoría <small id="catHint"></small></h2>
@@ -680,7 +699,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
     <div class="pays num" id="pays"></div>
 
     <div id="antWrap" hidden>
-    <h2>Gastos hormiga <small>compras de hasta $5.000</small></h2>
+    <h2>Gastos hormiga <small id="antHint"></small></h2>
     <div id="antBox"></div>
     </div>
 
@@ -2332,7 +2351,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 105;
+const APP_VER = 106;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -3720,6 +3739,17 @@ function renderAlerts(){
     rows.push(row("warn","⧉", `¿Repetido? ${fmt(a.amount)} · ${a.note||b.note||catById(a.cat).name}`, `Está dos veces: ${ds(a)} y ${ds(b)}${b.note && b.note!==a.note ? " como «"+b.note+"»" : ""}.`,
       [el("button",{class:"mini",type:"button",onclick:()=>resolveDup(a,b,false)},"Quitar el repetido"), el("button",{class:"mini",type:"button",onclick:()=>resolveDup(a,b,true)},"Son dos gastos distintos")]));
   });
+  // meta de gastos hormiga
+  const ag = antCfg().goal;
+  if (mi.isCur && ag){
+    const s = antSum(antItems(k)), over = s>ag, full = s===ag;
+    if (s>=ag*0.8){
+      const title = over ? `Gastos hormiga: te pasaste por ${fmt(s-ag)}` : full ? "Gastos hormiga: llegaste a tu meta" : `Gastos hormiga: llevas el ${Math.floor(s/ag*100)}% de tu meta`;
+      const sub = over || full ? `Llevas ${fmt(s)} en compras chicas y tu meta era ${fmt(ag)}.` : `Te quedan ${fmt(ag-s)} de ${fmt(ag)} para lo que resta del mes.`;
+      rows.push(el("button",{class:"al "+(over?"bad":"warn"),type:"button",onclick:goAnts}, el("span",{class:"ico","aria-hidden":"true"}, over ? "!" : "%"), el("div",{style:"flex:1;min-width:0"}, el("b",{}, title), el("small",{}, sub))));
+      notify(`ant:${k}:${ag}:${over||full?100:80}`, title, sub);
+    }
+  }
   box.replaceChildren(...rows); box.hidden = !rows.length;
 }
 
@@ -4297,9 +4327,9 @@ pruneDaps(); saveWealth();
 // Importación por enlace (#importar=...): los datos van en el enlace, no en el repositorio, y nunca salen del celular
 // --- v80: semana, curva del mes, calendario, gastos hormiga, recordatorio de respaldo y atajos ---
 // Gasto "del día a día": cuenta en el mes y no es pago fijo, cuota, pago de tarjeta ni categoría automática
-function varFilter(k){
+function varFilter(k, withCard){
   const fx = fixedForMonth(k), fixIds = new Set(fx.filter(r=>r.state==="paid" && r.item).map(r=>r.item.id));
-  return x => counts(x) && !isFixSrc(x) && !fixIds.has(x.id) && !isAutoCat(catById(x.cat));
+  return x => (withCard || counts(x)) && !isFixSrc(x) && !fixIds.has(x.id) && !isAutoCat(catById(x.cat));
 }
 const isoOf = (k, d) => `${k}-${pad(d)}`;
 // Semana actual (lunes a domingo, dentro del mes): ventanas cortas ayudan a no gastar de más al final del mes
@@ -4506,23 +4536,115 @@ function calendar(k, mi){
   const key = el("div",{class:"ckey","aria-hidden":"true"}, "Menos", ...[0,1,2,3,4].map(i=>el("i",{class:"l"+i})), "Más");
   return el("div",{class:"calw"}, el("div",{class:"rvt"}, "Día a día (sin pagos fijos)"), grid, key, capC);
 }
-// Gastos hormiga: compras chicas que se repiten
+// --- Gastos hormiga: compras chicas que se repiten (v80; v106: corte, meta, 12 meses y comercios que no cuentan) ---
+// config.ant = {max: hasta qué monto es compra chica, goal: meta del mes, no: [{k, n}] comercios que no cuentan}
 const ANT = 5000;
+var antView = "mes", antOpen = "", antAll = false, antSel = null, antSelView = null;
+const antCfg = () => { const a = config.ant||{}; return {max:a.max||ANT, goal:a.goal||0, no:a.no||[]}; };
+function setAnt(ch){ config.ant = Object.assign({}, config.ant, ch); saveConfig(); render(); }
+// «MERPAGO*CAFE» → «CAFE»; si solo dice Mercado Pago, el banco no informó el comercio
+const antName = x => { const n = (x.note||catById(x.cat).name).replace(/\s+/g," ").trim(), s = n.replace(/^(?:MERPAGO|MERCADO ?PAGO)\s*\*\s*/i,"").replace(/^(spotify)\b.*/i,"$1"); return s || "Mercado Pago (sin nombre)"; };
+const antKey = x => { const n = antName(x); return normKey(n) || n; };
+const antNet = x => x.amount - backSum(x.id); // si te devolvieron una parte, cuenta solo la tuya
+const antSum = l => l.reduce((t,x)=>t+antNet(x),0);
+// Incluye lo comprado con tarjeta (en la fecha de compra). Fuera: retiros de efectivo y partes de una compra grande dividida.
+function antItems(k){
+  const {max, no} = antCfg(), out = new Set(no.map(o=>o.k)), isVar = varFilter(k, true);
+  return monthItems(k).filter(x=>x.amount>0 && x.amount<=max && !(x.split && x.split.total>max) && isVar(x) && !/^Giro /i.test(x.note||"") && antNet(x)>0 && !out.has(antKey(x)));
+}
+// meses cerrados con datos completos, para promedios (el primer mes de todos puede partir a mitad de camino)
+const antDone = ks => ks.filter(k=>{ const l = monthItems(k); return k<mkey(todayISO()) && l.length && (loadMonthLocal(shiftKey(k,-1)).length || Math.min(...l.map(x=>+x.date.slice(8,10)))<=10); });
+// meta sugerida: 20% menos que el promedio de los últimos 3 meses cerrados
+function antSuggest(){
+  const cur = mkey(todayISO()), ks = antDone([3,2,1].map(i=>shiftKey(cur,-i))); if (!ks.length) return 0;
+  return Math.round(ks.reduce((t,k)=>t+antSum(antItems(k)),0)/ks.length*0.8/1000)*1000;
+}
+function goAnts(){ viewMonth===mkey(todayISO()) || (viewMonth = mkey(todayISO()), watchMonth()); show("ana"); setTimeout(()=>$("antWrap").scrollIntoView({behavior:"smooth",block:"start"}), 60); }
+$("antLine").onclick = goAnts;
+const antBar = (s, goal) => el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100,s/goal*100)}%;background:${s>goal?"var(--bad)":s>=goal*.8?"var(--warn)":"var(--accent)"}`}));
+// línea en Mes, solo si hay meta
+function renderAntLine(tot, goal, mi){
+  const b = $("antLine"); b.hidden = !(goal && mi.isCur); if (b.hidden) return;
+  b.replaceChildren(el("span",{class:"t"}, el("b",{}, "Gastos hormiga"), el("small",{class:"num"}, tot<=goal ? `te quedan ${fmt(goal-tot)} de ${fmt(goal)}` : `te pasaste ${fmt(tot-goal)} de ${fmt(goal)}`)), antBar(tot, goal));
+}
 function renderAnts(){
-  const k = viewMonth, mi = monthInfo(k), isVar = varFilter(k);
-  const ants = monthItems(k).filter(x=>isVar(x) && x.amount>0 && x.amount<=ANT), wrap = $("antWrap");
-  wrap.hidden = ants.length<5 || !mi.dayNow; if (wrap.hidden) return;
-  const tot = ants.reduce((t,x)=>t+x.amount,0), allVar = monthItems(k).filter(isVar).reduce((t,x)=>t+x.amount,0);
-  const yr = Math.round((mi.isCur ? tot/mi.dayNow*365 : tot*12)/1000)*1000;
-  const g = {}; ants.forEach(x=>{ const n = (x.note||catById(x.cat).name).replace(/\s+/g," ").trim(), key = normKey(n) || n; (g[key] = g[key] || {n, c:0, s:0}); g[key].c++; g[key].s += x.amount; });
-  const top = Object.values(g).sort((a,b)=>b.s-a.s).slice(0,3);
-  const kids = [el("div",{class:"big2 num"}, `${fmt(tot)} `, el("span",{style:"font-size:.9rem;font-weight:600;color:var(--muted)"}, `en ${ants.length} compras chicas`)),
-    el("div",{class:"gs num"}, `Son el ${allVar ? Math.round(tot/allVar*100) : 0}% de tus compras del día a día. ` + (mi.isCur ? `A este ritmo, en un año serían unos ${fmt(yr)}.` : `En un año serían unos ${fmt(yr)}.`)),
-    el("div",{class:"rvt"}, "Las que más suman")];
-  top.forEach(o=>kids.push(el("button",{class:"al antr",type:"button","aria-label":`${o.n}: ${o.c} veces, ${fmt(o.s)}. Ver estos movimientos`,onclick:()=>{ mf.q = o.n; mf.f = "all"; $("mq").value = o.n; goMoves(); }},
-    el("span",{class:"tx"}, el("b",{}, o.n), el("small",{}, `${o.c} ${o.c===1?"vez":"veces"} · promedio ${fmt(Math.round(o.s/o.c))}`)), el("span",{class:"v num"}, fmt(o.s)))));
-  kids.push(el("div",{class:"gs num"}, `No se trata de dejarlos, sino de elegirlos: si bajas a la mitad, ahorrarías unos ${fmt(Math.round(yr/2000)*1000)} al año.`));
-  $("antBox").replaceChildren(el("section",{class:"goal ant"}, ...kids));
+  const box = $("antBox"), wrap = $("antWrap"), k = viewMonth, mi = monthInfo(k), {max, goal, no} = antCfg();
+  const ants = antItems(k), tot = antSum(ants);
+  renderAntLine(tot, goal, mi);
+  if (box.contains(document.activeElement) && document.activeElement.tagName==="INPUT") return; // no redibujar mientras se escribe
+  let ks = []; for (let i=11;i>=0;i--) ks.push(shiftKey(k,-i));
+  while (ks.length>1 && !monthItems(ks[0]).length) ks.shift();
+  const data = ks.map(kk=>{ const l = kk===k ? ants : antItems(kk); return {k:kk, l, s:antSum(l), n:l.length}; });
+  const yTot = data.reduce((t,d)=>t+d.s,0), yN = data.reduce((t,d)=>t+d.n,0);
+  wrap.hidden = !mi.dayNow || (yN<5 && !config.ant); if (wrap.hidden) return;
+  $("antHint").textContent = `compras de hasta ${fmt(max)}`;
+  const mName = kk => `${MONTHS[+kk.slice(5)-1]} ${kk.slice(0,4)}`, veces = n => `${n} ${n===1?"vez":"veces"}`, compras = n => `${n} ${n===1?"compra chica":"compras chicas"}`;
+  const kids = [];
+  // 1. este mes y la meta
+  kids.push(el("div",{class:"big2 num"}, `${fmt(tot)} `, el("span",{style:"font-size:.9rem;font-weight:600;color:var(--muted)"}, `en ${compras(ants.length)}`)));
+  if (goal){
+    const left = goal-tot, rem = mi.daysIn-mi.dayNow+1;
+    kids.push(antBar(tot, goal), el("div",{class:"gs num"}, !mi.isCur ? (left>=0 ? `Con tu meta de ${fmt(goal)}, habrías cumplido ✓` : `Son ${fmt(-left)} más que tu meta de ${fmt(goal)}.`)
+      : left>=0 ? `Te quedan ${fmt(left)} de tu meta de ${fmt(goal)}` + (rem>1 ? ` para ${rem} días.` : " para hoy.") : `Te pasaste ${fmt(-left)} de tu meta de ${fmt(goal)}.`));
+  }
+  // 2. contra lo habitual: los 3 meses anteriores, a la misma fecha si el mes va en curso
+  const base = antDone([1,2,3].map(i=>shiftKey(k,-i)));
+  if (base.length){
+    const upTo = mi.isCur ? mi.dayNow : 31, avg = base.reduce((t,kk)=>t+antSum(antItems(kk).filter(x=>+x.date.slice(8,10)<=upTo)),0)/base.length, d = tot-avg;
+    const ref = base.length>1 ? `los ${base.length} meses anteriores` : "el mes anterior";
+    kids.push(el("div",{class:"gs num"}, Math.abs(d)<1000 ? `Igual que en ${ref}${mi.isCur ? " a esta fecha" : ""}.` : `${fmt(Math.abs(d))} ${d>0?"más":"menos"} que en ${ref}${mi.isCur ? " a esta fecha" : ""}${base.length>1 ? ` (promedio ${fmt(avg)})` : ""}.`));
+  }
+  // 3. mes a mes
+  if (data.length>1){
+    if (antSelView!==k){ antSelView = k; antSel = k; }
+    if (!data.some(d=>d.k===antSel)) antSel = k;
+    const hi = Math.max(1, goal, ...data.map(d=>d.s)), say = d => `${mName(d.k)}: ${fmt(d.s)} en ${compras(d.n)}`;
+    const chart = el("div",{class:"chart",role:"group","aria-label":"Gastos hormiga por mes"});
+    data.forEach(d=>{
+      const on = d.k===antSel, col = el("button",{class:"col"+(on?" on":""),type:"button","aria-pressed":String(on),"aria-label":say(d),onclick:()=>{ antSel = d.k; renderAnts(); }}, el("i",{style:`height:${d.s/hi*100}%`}));
+      if (on) col.append(el("span",{class:"vl num",style:`bottom:calc(${d.s/hi*100}% + 3px)`}, `$${Math.round(d.s/1000)} mil`));
+      chart.append(col);
+    });
+    if (goal) chart.append(el("span",{class:"goalln",style:`bottom:${goal/hi*100}%`}));
+    kids.push(el("div",{class:"rvt"}, "Mes a mes"), el("div",{class:"cmp",style:"display:grid;gap:10px"}, chart,
+      el("div",{class:"lbls","aria-hidden":"true"}, ...data.map(d=>el("span",{class:d.k===antSel?"on":""}, MONTHS[+d.k.slice(5)-1].slice(0,3)))),
+      el("div",{class:"cap num"}, say(data.find(d=>d.k===antSel)) + "." + (goal ? " La línea cortada es tu meta." : ""))));
+  }
+  // 4. en qué se va: este mes o los 12 meses juntos
+  const yLab = data.length===12 && k.endsWith("-12") ? `Todo ${k.slice(0,4)}` : `${data.length} meses`, year = antView==="ano" && data.length>1;
+  if (data.length>1) kids.push(el("div",{class:"seg",role:"radiogroup","aria-label":"Período"}, ...[["mes", mi.isCur ? "Este mes" : mName(k)],["ano", yLab]].map(([v,t])=>el("button",{type:"button",role:"radio","aria-checked":String((v==="ano")===year),onclick:()=>{ antView = v; antOpen = ""; antAll = false; renderAnts(); }}, t))));
+  if (year) kids.push(el("div",{class:"gs num"}, `Lo que se fue en cosas chicas: ${fmt(yTot)} en ${yN} compras` + (()=>{ const c = antDone(ks), cs = data.filter(d=>c.includes(d.k)); return cs.length ? `, unos ${fmt(Math.round(cs.reduce((t,d)=>t+d.s,0)/cs.length/1000)*1000)} al mes.` : "."; })()));
+  const g = {}; (year ? data.flatMap(d=>d.l) : ants).forEach(x=>{ const q = antKey(x); const o = g[q] = g[q] || {q, n:antName(x), l:[], s:0}; o.l.push(x); o.s += antNet(x); });
+  const rank = Object.values(g).sort((a,b)=>b.s-a.s), SHOW = 5;
+  kids.push(el("div",{class:"rvt"}, "En qué se van"));
+  if (!rank.length) kids.push(el("div",{class:"gs"}, "Sin compras chicas en este período."));
+  rank.slice(0, antAll ? rank.length : SHOW).forEach(o=>{
+    const open = antOpen===o.q;
+    kids.push(el("button",{class:"antr",type:"button","aria-expanded":String(open),onclick:()=>{ antOpen = open ? "" : o.q; renderAnts(); }},
+      el("span",{class:"tx"}, el("b",{}, o.n), el("small",{}, `${veces(o.l.length)} · promedio ${fmt(o.s/o.l.length)}`)), el("span",{class:"v num"}, fmt(o.s))));
+    if (!open) return;
+    const by = {}; if (year) o.l.forEach(x=>{ const m = mkey(x.date); (by[m] = by[m]||{n:0,s:0}).n++; by[m].s += antNet(x); });
+    kids.push(el("div",{class:"antd num"}, ...(year ? Object.keys(by).sort().reverse().map(m=>el("div",{class:"mrw"}, el("span",{}, mName(m)), el("span",{class:"v"}, `${fmt(by[m].s)} · ${by[m].n}`))) : [...o.l].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>itemRow(x, true))),
+      el("button",{class:"mini",type:"button",onclick:()=>{ antOpen = ""; setAnt({no:[...no, {k:o.q, n:o.n}]}); }}, "No contar como hormiga")));
+  });
+  if (rank.length>SHOW) kids.push(el("button",{class:"seeall",type:"button",onclick:()=>{ antAll = !antAll; renderAnts(); }}, antAll ? "Ver menos" : `Ver los ${rank.length}`));
+  // 5. meta, corte y comercios que no cuentan
+  const money = (val, label, save) => {
+    const i = el("input",{inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":label}); i.value = dotted(val);
+    i.addEventListener("input", ()=>{ i.value = dotted(digits(i.value)); });
+    i.addEventListener("keydown", e=>{ if (e.key==="Enter") i.blur(); });
+    i.addEventListener("blur", ()=>{ const v = digits(i.value); if (v!==val) setTimeout(()=>save(v), 0); });
+    return el("div",{class:"money"}, el("span",{},"$"), i);
+  };
+  const sug = antSuggest(), set = el("div",{class:"set"},
+    el("div",{class:"setr"}, "Meta del mes", money(goal, "Meta mensual de gastos hormiga", v=>setAnt({goal:v}))),
+    sug && sug!==goal ? el("div",{class:"setr",style:"font-weight:400"}, el("span",{class:"gs num"}, `Sugerida: ${fmt(sug)}, un 20% menos que tus últimos meses.`), el("button",{class:"mini",type:"button",style:"flex:none",onclick:()=>setAnt({goal:sug})}, "Usar")) : null,
+    goal ? el("div",{class:"gs"}, "Te aviso en Mes al llegar al 80% y si te pasas.") : null,
+    el("div",{class:"setr"}, "Cuenta compras de hasta", money(max, "Monto máximo de una compra chica", v=>setAnt({max:v||ANT}))),
+    el("div",{class:"fchips",role:"group","aria-label":"Montos de corte"}, ...[3000,5000,10000].map(v=>el("button",{type:"button","aria-pressed":String(v===max),onclick:()=>setAnt({max:v})}, fmt(v)))));
+  if (no.length) set.append(el("div",{class:"gs"}, "No cuentan (toca para volver a contar):"), el("div",{class:"fchips",style:"flex-wrap:wrap"}, ...no.map(o=>el("button",{type:"button","aria-label":`Volver a contar ${o.n}`,onclick:()=>setAnt({no:no.filter(z=>z.k!==o.k)})}, `${o.n} ✕`))));
+  kids.push(set);
+  box.replaceChildren(el("section",{class:"goal ant"}, ...kids.filter(Boolean)));
 }
 // Recordatorio de respaldo: los datos viven solo en el celular
 var bkMemo = null;
