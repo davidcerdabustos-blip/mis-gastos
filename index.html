@@ -1134,13 +1134,16 @@ function setCuotas(x, n){
 // v90: devoluciones. Un abono del mismo comercio que una compra de los últimos 60 días se pregunta en «Por revisar»;
 // si es devolución, se anota como monto negativo en la categoría de la compra.
 const refKey = r => `${r.date}|${r.amount}|${normKey(r.desc)}`;
-const refWords = t => (String(t||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/DEVOLUCION|ANULACION|REVERSA|REVERSO|REEMBOLSO|NOTA DE CREDITO|COMPRA|NACIONAL|INTERNACIONAL/g," ").match(/[A-Z]{3,}/g)||[]);
+const refWords = t => (String(t||"").toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/DEVOLUCION|ANULACION|REVERSA|REVERSO|REEMBOLSO|REGULARIZA(?:CION)?|TARJETA(?: DE)? DEBITO|NOTA DE CREDITO|COMPRA|NACIONAL|INTERNACIONAL/g," ").match(/[A-Z]{3,}/g)||[]);
 async function queueRefunds(list, pay){
   if (!list || !list.length) return;
   const done = LS.get("refundDone")||{}, ask = LS.get("refundAsk")||[];
   for (const r of list){
     const key = refKey(r); if (done[key] || ask.some(a=>a.key===key)) continue;
     const ws = new Set(refWords(r.desc)); if (!ws.size) continue;
+    // v101: si ya está restada (a mano, por el correo o por un archivo de corrección) no se pregunta, para no restarla dos veces
+    const near = [-1,0,1].flatMap(i=>loadMonthLocal(shiftKey(mkey(r.date),i)));
+    if (near.some(x=>x.src==="devol" && x.amount===-r.amount && Math.abs(dayDiff(x.date, r.date))<=7)) continue;
     let best = null;
     for (let i=0;i<3;i++){
       const k = shiftKey(mkey(r.date),-i), l = await loadMonth(k);
@@ -2179,7 +2182,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 100;
+const APP_VER = 101;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2201,7 +2204,7 @@ const looksCardStmt = t => /ESTADO DE CUENTA NACIONAL DE TARJETA|ESTADO DE CUENT
 // v90: abonos que parecen devoluciones de una compra (los deja heuristicParse en lastRefunds)
 var lastRefunds = [];
 var lastIncomes = [], impIncs = []; // v100: abonos de la cartola de la cuenta (ingresos)
-const REFUND_RE = /DEVOLUCI|ANULACI|REVERS|REEMBOLS|NOTA DE CR[EÉ]DITO/i;
+const REFUND_RE = /DEVOLUCI|ANULACI|REVERS|REEMBOLS|REGULARIZ|NOTA DE CR[EÉ]DITO/i; // v101: «REGULARIZA TARJETA DEBITO» es una compra devuelta, no un ingreso
 function heuristicParse(text, pay){
   lastRefunds = []; lastIncomes = [];
   const lines = normMonths(text).split(/\r?\n/).filter(l=>l.trim());
@@ -3642,7 +3645,7 @@ function renderSavings(){
     el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(split ? d.pay : d.inc)), split ? td(d.oth ? n0(d.oth) : "—") : null, td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(closeOf(d.k) ? n0(closeOf(d.k)) : "—") : null)),
       ...(done.length>1 ? [["Total",1],["Prom.",done.length]].map(([t,q])=>el("tr",{class:"tot"}, th(t,"row"), td(n0(sum(split ? "pay" : "inc")/q)), split ? td(n0(sum("oth")/q)) : null, td(n0(sum("spent")/q)), td(n0(tot/q), "sv"+(tot<0?" bad":"")), last ? td("") : null)) : [])))) : null;
   const notes = [rowsT.some(d=>d.live) ? "* Mes en curso, estimado; no entra en el total." : "", rowsT.some(d=>d.part) ? "** Gastos incompletos; no entra en el total." : "",
-    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo." : "",
+    split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo. Si alguien te devuelve su parte de un gasto, va en «Otros» y el gasto queda entero: así se cuenta una sola vez." : "",
     hasClose ? "«Te quedó» es la plata de todas tus cuentas al cerrar el mes, con los depósitos a plazo." : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
   const clo = el("input",{id:"savClose",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Lo que te quedó al cierre de ${name(cur.k)}`}); clo.value = dotted(closeOf(cur.k));
   clo.addEventListener("input", ()=>{ clo.value = dotted(digits(clo.value)); });
