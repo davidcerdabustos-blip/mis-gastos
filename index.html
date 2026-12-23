@@ -227,6 +227,8 @@ button.pay[aria-pressed="true"]{border-color:var(--fg);box-shadow:inset 0 0 0 1p
 .tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
 .tabs button{border:0;background:transparent;padding:10px 2px;min-width:0;border-radius:12px;font-weight:700;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.75rem;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-width:420px){.tabs{padding-left:max(6px,env(safe-area-inset-left,0px));padding-right:max(6px,env(safe-area-inset-right,0px))}}
+@media (max-width:375px){.tabs button{font-size:.66rem;padding-inline:0}}
+@media (max-width:340px){.tabs button{font-size:.6rem}}
 .tabs button svg{width:22px;height:22px}
 .tabs button[aria-selected="true"]{color:var(--accent);background:var(--accent-soft)}
 .fab{position:fixed;z-index:21;right:max(18px,calc(env(safe-area-inset-right,0px) + 18px));bottom:calc(84px + env(safe-area-inset-bottom,0px));border:0;border-radius:18px;background:var(--fab);color:var(--fab-ink);height:56px;padding:0 20px;font-weight:700;font-size:1rem;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px;transition:padding .2s}
@@ -478,6 +480,7 @@ html.priv .incs :is(.kind b,.it .v,.cap){filter:blur(7px);transition:filter .2s}
 .sav .col i.proj.dn,.sav .col.on i.proj.dn{background:transparent;border:2px dashed color-mix(in srgb,var(--bad) 55%,var(--surface));border-top:0;border-radius:0 0 4px 4px}
 .sav .incr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.86rem;border-top:1px solid var(--line);padding-top:12px}
 .sav .col:first-child .vl{left:0;right:auto} .sav .col:last-of-type .vl{left:auto;right:0}
+.ant .col:first-child .vl{left:0;right:auto} .ant .col:last-of-type .vl{left:auto;right:0}
 .sav .tw{overflow-x:auto}
 .sav table{width:100%;border-collapse:collapse;font-size:min(.86rem,3.1vw);font-variant-numeric:tabular-nums}
 .sav th,.sav td{padding:7px 0 7px 6px;text-align:right;white-space:nowrap}
@@ -607,6 +610,10 @@ html.priv .cash :is(.big2,.gs,.rows b,.money input:not(:focus)){filter:blur(7px)
 .fxline .tx{display:grid;gap:1px;min-width:0}.fxline small{color:var(--muted);font-size:.8rem}
 .fxline .go{color:var(--muted);transition:transform .15s}.fxline[aria-expanded="true"] .go{transform:rotate(90deg)}
 #fixLine[aria-expanded="true"]{margin-bottom:8px}
+.fold{margin-top:10px;scroll-margin-top:12px}.fold .ft{font-weight:700;font-size:1rem}.fold .tx{gap:2px}
+.foldh{min-height:60px}.foldh[aria-expanded="true"]{margin-bottom:8px}.foldb>:last-child{margin-bottom:0}
+h2+.fold,.totals+.hint+.fold{margin-top:18px}.vq{margin:6px 0 0}
+.eye+.gear{margin-left:0}.gear[aria-pressed="true"]{color:var(--accent);background:var(--accent-soft)}
 html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
 </style>
 </head>
@@ -626,6 +633,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
   <header class="top">
     <div class="brand">Mis Gastos<small>Presupuesto mensual</small></div>
     <button class="eye" id="privBtn" type="button" aria-pressed="false" aria-label="Ocultar montos"></button>
+    <button class="eye gear" id="tabAju" type="button" aria-pressed="false" aria-label="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <div class="monthnav">
       <button id="prevM" aria-label="Mes anterior">‹</button>
       <label class="mpick"><span id="monthLbl" class="num">—</span><input type="month" id="monthIn" aria-label="Elegir mes"></label>
@@ -680,33 +688,61 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       <div class="fchips" id="mchips" role="group" aria-label="Filtrar movimientos"></div>
     </div>
     <div id="moves"></div>
+    <button class="seeall" id="movesMore" type="button" hidden></button>
   </main>
 
   <main id="viewAna" hidden>
+    <p class="hint vq">En qué se te va la plata. Toca una línea para abrirla o cerrarla.</p>
+    <section class="fold" data-fold="flow">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-flow"><span class="tx"><span class="ft">Cómo va el mes</span><small id="flowHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-flow" hidden>
+        <div id="flowBox"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="cmp">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-cmp"><span class="tx"><span class="ft">Comparado con meses anteriores</span><small id="cmpHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-cmp" hidden>
+        <div id="cmpBox"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="ant" id="antWrap" hidden>
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-ant"><span class="tx"><span class="ft">Gastos hormiga</span><small id="antHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-ant" hidden>
+        <div id="antBox"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="pays">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-pays"><span class="tx"><span class="ft">Por medio de pago</span><small id="payHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-pays" hidden>
+        <div class="pays num" id="pays"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="review" id="reviewWrap" hidden>
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-review"><span class="tx"><span class="ft">El mes pasado</span><small id="reviewHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-review" hidden>
+        <section class="goal rv" id="reviewBox" hidden aria-label="Resumen del mes anterior"></section>
+      </div>
+    </section>
+  </main>
+
+  <main id="viewAho" hidden>
     <section class="goal" id="goalBox" hidden style="margin-top:6px"></section>
 
     <h2>Cuánto ahorras cada mes <small id="savHint"></small></h2>
     <div id="savBox"></div>
-    <div id="incBox"></div>
 
-    <h2>Cómo va el mes <small id="flowHint"></small></h2>
-    <div id="flowBox"></div>
-
-    <h2>Comparado con meses anteriores <small id="cmpHint"></small></h2>
-    <div id="cmpBox"></div>
-
-    <h2>Por medio de pago <small>este mes</small></h2>
-    <div class="pays num" id="pays"></div>
-
-    <div id="antWrap" hidden>
-    <h2>Gastos hormiga <small id="antHint"></small></h2>
-    <div id="antBox"></div>
-    </div>
-
-    <div id="reviewWrap" hidden>
-    <h2>El mes pasado <small>resumen</small></h2>
-    <section class="goal rv" id="reviewBox" hidden aria-label="Resumen del mes anterior"></section>
-    </div>
+    <section class="fold" data-fold="incs">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-incs"><span class="tx"><span class="ft">De dónde viene tu plata</span><small id="incHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-incs" hidden>
+        <div id="incBox"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="savtab" id="savTabWrap" hidden>
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-savtab"><span class="tx"><span class="ft">Ahorro mes a mes</span><small id="savTabHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-savtab" hidden>
+        <div id="savTab"></div>
+      </div>
+    </section>
   </main>
 
   <main id="viewPres" hidden>
@@ -719,7 +755,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       <div class="brow"><div class="nm"><input id="goalName" maxlength="40" placeholder="¿Para qué? Ej: vacaciones" aria-label="Para qué ahorras" style="font-weight:500"></div></div>
       <div class="brow"><div class="nm">Meta total (opcional)</div><div class="money"><span>$</span><input id="goalTotal" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Meta total"></div></div>
     </div>
-    <p class="hint" id="goalHint">En la pestaña Mes verás cada día cuánto puedes gastar para cumplirla. Necesita tu sueldo anotado arriba.</p>
+    <p class="hint" id="goalHint">En la pestaña Ahorro verás cada día cuánto puedes gastar para cumplirla. Necesita tu sueldo anotado arriba.</p>
 
     <h2><span>Presupuesto de <span id="budMonth"></span></span> <small>cambia de mes arriba</small></h2>
     <p class="hint" style="margin:-4px 0 8px">Cada mes tiene su propio presupuesto. Un mes nuevo parte con el del mes anterior; lo que cambies aquí vale para este mes y los siguientes, no para los anteriores.</p>
@@ -732,13 +768,9 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
     </form>
     <div class="totals num" id="totals"></div>
     <p class="hint">Los cambios se guardan solos.</p>
-    <div class="panel settings rollbox" style="padding:14px">
-      <b>Pasar lo que sobra al mes siguiente</b>
-      <p class="hint" style="margin:0">Útil para gastos que no son parejos (ropa, salud, regalos). Lo que te sobre de esa categoría se suma a su presupuesto del mes siguiente; si te pasas, se descuenta. No cambia el total del mes.</p>
-      <div class="fchips" id="rollChips" role="group" aria-label="Categorías con arrastre" style="flex-wrap:wrap"></div>
-    </div>
-
-    <h2>Gastos fijos mensuales <small>pagos automáticos</small></h2>
+    <section class="fold" data-fold="fixed">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-fixed"><span class="tx"><span class="ft">Gastos fijos mensuales</span><small id="fxSub"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-fixed" hidden>
     <div class="panel" id="fixedRows"></div>
     <form class="fixform" id="fixForm">
       <input id="fxName" placeholder="Nombre, ej: Seguro" maxlength="40" aria-label="Nombre del gasto fijo" required>
@@ -749,6 +781,17 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       <button class="btn ghost" type="submit">Agregar</button>
     </form>
     <p class="hint" id="fxHint">Para cargos automáticos que no avisan por correo, como un seguro. Se agregan solos a tus gastos cada mes, desde el día que indiques.</p>
+      </div>
+    </section>
+    <section class="fold" data-fold="roll">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-roll"><span class="tx"><span class="ft">Pasar lo que sobra al mes siguiente</span><small id="rollHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-roll" hidden>
+        <div class="panel settings rollbox" style="padding:14px">
+      <p class="hint" style="margin:0">Útil para gastos que no son parejos (ropa, salud, regalos). Lo que te sobre de esa categoría se suma a su presupuesto del mes siguiente; si te pasas, se descuenta. No cambia el total del mes.</p>
+      <div class="fchips" id="rollChips" role="group" aria-label="Categorías con arrastre" style="flex-wrap:wrap"></div>
+        </div>
+      </div>
+    </section>
 
   </main>
 
@@ -849,7 +892,14 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       </div>
     </section>
 
-    <h2>¿Cuánto mando al depósito?</h2>
+    <h2>Inversiones <span class="h2r"><small id="invCount"></small><button class="linkbtn" id="addInv" type="button">+ Agregar</button></span></h2>
+    <div class="wlist" id="invList"></div>
+
+    <h2>Deudas <span class="h2r"><small id="debtCount"></small><button class="linkbtn" id="addDebt" type="button">+ Agregar</button></span></h2>
+    <div class="wlist" id="debtList"></div>
+    <section class="fold" data-fold="calc">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-calc"><span class="tx"><span class="ft">¿Cuánto mando al depósito?</span><small id="calcHint"></small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-calc" hidden>
     <div class="panel">
       <div class="brow"><div class="nm">Saldo hoy en tu cuenta</div><div class="money"><span>$</span><input id="cSaldo" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Saldo en la cuenta"></div></div>
       <label class="brow" id="cDapRow"><div class="nm"><input type="checkbox" id="cDapIn" style="width:auto;flex:none"><span id="cDapTx">Sumar lo que vence del depósito (aún no cae a la cuenta)</span></div></label>
@@ -858,15 +908,16 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
     </div>
     <div class="totals num" id="cTotals"></div>
     <p class="hint" id="cHint"></p>
-
-    <h2>Inversiones <span class="h2r"><small id="invCount"></small><button class="linkbtn" id="addInv" type="button">+ Agregar</button></span></h2>
-    <div class="wlist" id="invList"></div>
-
-    <h2>Deudas <span class="h2r"><small id="debtCount"></small><button class="linkbtn" id="addDebt" type="button">+ Agregar</button></span></h2>
-    <div class="wlist" id="debtList"></div>
+      </div>
+    </section>
+    <section class="fold" data-fold="cal">
+      <button class="fxline num foldh" type="button" aria-expanded="false" aria-controls="fold-cal"><span class="tx"><span class="ft">Recordatorios de cuotas</span><small>Avisos en tu calendario antes de pagar</small></span><span class="go" aria-hidden="true">›</span></button>
+      <div class="foldb" id="fold-cal" hidden>
     <div class="row2" id="calRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn ghost" type="button" id="icsBtn">📅 Recordatorios para el calendario</button></div>
     <p class="hint" id="calHint">Descarga un archivo con todas tus cuotas: al abrirlo se agregan a tu calendario con aviso 2 días antes (y 30 días antes la cuota anual). También puedes usar el botón «Recordar en Google Calendar» de cada deuda.</p>
     <p class="hint">Las cuotas suman a tu presupuesto (categoría «Cuotas de deudas»). Desde el próximo mes, el día de pago la cuota se marca pagada y se anota sola como gasto; si no la pagaste, toca el botón para deshacer.</p>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -876,9 +927,9 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
 <nav class="tabs"><div class="in" role="tablist">
   <button role="tab" id="tabMes" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Mes</button>
   <button role="tab" id="tabAna" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>Análisis</button>
+  <button role="tab" id="tabAho" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.2C14.4 8.4 13.3 8 12 8c-1.7 0-3 .8-3 2s1.2 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.3 0-2.4-.4-3-1.2M12 6v2M12 16v2"/></svg>Ahorro</button>
   <button role="tab" id="tabPres" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Presupuesto</button>
   <button role="tab" id="tabPat" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-6 9 6M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18"/></svg>Patrimonio</button>
-  <button role="tab" id="tabAju" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Ajustes</button>
 </div></nav>
 
 <div class="scrim" id="wScrim" hidden>
@@ -1081,6 +1132,7 @@ function renderCalc(){
   const left = Math.max(0, budget - spentNow);
   const need = left + cuotas + card + (st.colchon||0) + annualDue().reduce((s,d)=>s+(d.cuota||0),0);
   const send = disp - need, empty = !st.saldo && !sueldoPend;
+  $("calcHint").textContent = empty ? "Anota tu saldo para calcularlo" : send>=0 ? `Puedes mandar ${fmt(send)}` : `Te faltan ${fmt(-send)} para el mes`;
   $("cTotals").replaceChildren(...[
     el("div",{}, el("span",{},"Plata disponible"), el("b",{},fmt(disp))),
     el("div",{}, el("span",{}, (spentNow ? `− Lo que queda por gastar en ${MONTHS[+viewMonth.slice(5)-1]}` : `− Presupuesto de ${MONTHS[+viewMonth.slice(5)-1]}`) + (debtsBudget ? " (con cuotas)" : "")), el("b",{},fmt(spentNow ? left : budget))),
@@ -1646,11 +1698,13 @@ function render(){
       el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, !its.length ? "sin uso" : (allPay?Math.round(tot/allPay*100):0)+"% de lo comprado" + (off ? " · se paga el próximo mes" : ""))));
   });
 
+  $("payHint").textContent = PAYS.map(p=>({p, t:items.filter(x=>(x.pay||"debito")===p.id).reduce((t,x)=>t+x.amount,0)})).filter(o=>o.t).map(o=>`${o.p.short} ${fmt(o.t)}`).join(" · ") || "Sin compras este mes";
+
   try{ renderCash(); }catch(e){} try{ renderAlerts(); }catch(e){} try{ renderBkNote(); }catch(e){} try{ renderWeek(); }catch(e){} try{ renderFlow(); }catch(e){} try{ renderAnts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderSavings(); }catch(e){} try{ renderIncs(); }catch(e){} try{ renderCompare(); }catch(e){} try{ renderRevBox(); }catch(e){}
 
   // movimientos
   renderChips(); try{ renderSearchAll(); }catch(e){}
-  const moves = $("moves"); moves.replaceChildren();
+  const moves = $("moves"), mvMore = $("movesMore"); moves.replaceChildren(); mvMore.hidden = true;
   $("mtools").hidden = !items.length;
   if (!items.length){
     $("countLbl").textContent = "";
@@ -1675,7 +1729,14 @@ function render(){
   }
   const sorted = [...shown].sort((a,b)=> b.date.localeCompare(a.date) || (b.ts||0)-(a.ts||0));
   const groups = {}; sorted.forEach(x=>{ (groups[x.date]=groups[x.date]||[]).push(x); });
-  Object.keys(groups).forEach(date=>{
+  // solo los últimos días; con un filtro o una búsqueda se ven todos
+  let days = Object.keys(groups), nShown = 0;
+  if (mf.f==="all" && !q && sorted.length>MOVE_SHOW+3){
+    if (!movesAll) days = days.filter(d=>{ const ok = nShown<MOVE_SHOW; if (ok) nShown += groups[d].length; return ok; });
+    mvMore.hidden = !movesAll && days.length===Object.keys(groups).length;
+    mvMore.textContent = movesAll ? "Ver menos" : `Ver los ${sorted.length} movimientos`;
+  }
+  days.forEach(date=>{
     const d = new Date(date+"T12:00:00");
     // v90: el encabezado suma todo lo comprado ese día (también con tarjeta)
     const tot = groups[date].reduce((s,x)=>s+x.amount,0);
@@ -1797,11 +1858,13 @@ function renderChips(){
 $("mq").addEventListener("input", e=>{ mf.q = e.target.value; render(); });
 $("fixLine").onclick = ()=>{ fixOpen = !fixOpen; render(); };
 $("catsMore").onclick = ()=>{ catsAll = !catsAll; render(); if (!catsAll) $("cats").scrollIntoView({behavior:"smooth",block:"start"}); };
-$("fixEdit").onclick = ()=>{ show("pres"); setTimeout(()=>$("fixedRows").scrollIntoView({behavior:"smooth",block:"center"}), 60); };
+$("movesMore").onclick = ()=>{ movesAll = !movesAll; render(); if (!movesAll) $("mtools").scrollIntoView({behavior:"smooth",block:"start"}); };
+$("fixEdit").onclick = ()=>{ show("pres"); goFold("fixed"); };
 
 // ---------- render: presupuesto ----------
 function renderRollChips(){
   const box = $("rollChips"); if (!box) return; box.replaceChildren();
+  $("rollHint").textContent = config.cats.filter(c=>!c.locked && !isAutoCat(c) && config.roll && config.roll[c.id]).map(c=>c.name).join(", ") || "Ninguna categoría elegida";
   config.cats.filter(c=>!c.locked && !isAutoCat(c)).forEach(c=>{
     const on = !!(config.roll && config.roll[c.id]);
     box.append(el("button",{type:"button","aria-pressed":String(on),onclick:()=>{
@@ -1880,17 +1943,36 @@ $("addCatForm").addEventListener("submit",e=>{
 });
 
 // ---------- pestañas y meses ----------
+const TABS = {mes:"Mes", ana:"Ana", aho:"Aho", pres:"Pres", pat:"Pat"}; // Ajustes va aparte, en el engranaje de arriba
+var curTab = "mes", lastTab = "mes";
 function show(tab){
-  $("viewMes").hidden = tab!=="mes"; $("viewAna").hidden = tab!=="ana"; $("viewPres").hidden = tab!=="pres"; $("viewPat").hidden = tab!=="pat"; $("viewAju").hidden = tab!=="aju";
+  if (tab!=="aju") lastTab = tab;
+  curTab = tab;
+  for (const [id,n] of Object.entries(TABS)){ $("view"+n).hidden = tab!==id; $("tab"+n).setAttribute("aria-selected", String(tab===id)); }
+  $("viewAju").hidden = tab!=="aju"; $("tabAju").setAttribute("aria-pressed", String(tab==="aju"));
   $("fab").hidden = tab!=="mes"; fabClose();
-  $("tabMes").setAttribute("aria-selected", String(tab==="mes")); $("tabAna").setAttribute("aria-selected", String(tab==="ana")); $("tabPres").setAttribute("aria-selected", String(tab==="pres")); $("tabPat").setAttribute("aria-selected", String(tab==="pat")); $("tabAju").setAttribute("aria-selected", String(tab==="aju"));
   if (tab==="pres"){ renderBudget(); renderGoalInputs(); }
   if (tab==="aju"){ renderSettings(); renderGmail(); }
   if (tab==="pat") renderWealth();
-  if (tab==="mes" || tab==="ana") render();
+  if (tab==="mes" || tab==="ana" || tab==="aho") render();
   window.scrollTo(0,0);
 }
-$("tabMes").onclick = ()=>show("mes"); $("tabAna").onclick = ()=>show("ana"); $("tabPres").onclick = ()=>show("pres"); $("tabPat").onclick = ()=>show("pat"); $("tabAju").onclick = ()=>show("aju"); $("goBudget").onclick = ()=>show("pres"); $("goPat").onclick = ()=>show("pat");
+for (const [id,n] of Object.entries(TABS)) $("tab"+n).onclick = ()=>show(id);
+$("tabAju").onclick = ()=>show(curTab==="aju" ? lastTab : "aju"); // tocar de nuevo vuelve a donde estabas
+$("goBudget").onclick = ()=>show("pres"); $("goPat").onclick = ()=>show("pat");
+// secciones plegables: la línea muestra el dato principal y al tocarla se abre; se recuerda cuáles dejaste abiertas (LS "folds")
+const FOLD_OPEN = {flow:true};
+function setFold(id, open, save){
+  const s = document.querySelector(`[data-fold="${id}"]`); if (!s) return;
+  s.querySelector(".foldh").setAttribute("aria-expanded", String(open)); s.querySelector(".foldb").hidden = !open;
+  if (save) LS.set("folds", Object.assign(LS.get("folds")||{}, {[id]:open}));
+}
+function goFold(id){ setFold(id, true, true); setTimeout(()=>document.querySelector(`[data-fold="${id}"]`).scrollIntoView({behavior:"smooth",block:"start"}), 60); }
+document.querySelectorAll("[data-fold]").forEach(s=>{
+  const id = s.dataset.fold, b = s.querySelector(".foldh");
+  setFold(id, (LS.get("folds")||{})[id] ?? !!FOLD_OPEN[id]);
+  b.onclick = ()=>setFold(id, b.getAttribute("aria-expanded")!=="true", true);
+});
 function shiftMonth(d){
   let [y,m] = viewMonth.split("-").map(Number); m+=d; if(m<1){m=12;y--;} if(m>12){m=1;y++;}
   viewMonth = `${y}-${pad(m)}`; watchMonth();
@@ -1978,6 +2060,7 @@ function renderFixed(){
   const box = $("fixedRows"), fx = config.fixed||[];
   if (document.activeElement!==$("fxCat")) { $("fxCat").replaceChildren(...config.cats.map(c=>el("option",{value:c.id}, c.name))); const d = config.cats.find(c=>/seguro/i.test(c.name)) || config.cats.find(c=>c.id==="cuentas"); if (d) $("fxCat").value = d.id; }
   box.hidden = !fx.length;
+  $("fxSub").textContent = fx.length ? `${fx.length} ${fx.length===1?"pago":"pagos"} · ${fmt(fx.reduce((t,f)=>t+(f.amount||0),0))} al mes` : "Agrega los que se cobran solos";
   box.replaceChildren(...fx.map(f=>el("div",{class:"brow"},
     el("div",{class:"nm"}, el("span",{}, el("b",{}, f.name), el("small",{style:"display:block;color:var(--muted)"}, `Día ${f.day} · ${catById(f.cat).name} · ${f.pay==="credito"?"Crédito":"Débito"}` + (f.auto ? " · detectado solo" : "")))),
     el("b",{class:"amt num"}, fmt(f.amount)),
@@ -2351,7 +2434,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 106;
+const APP_VER = 107;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2725,7 +2808,7 @@ function sumImport(note){
   const on = impRows.filter(r=>r.on), tot = on.reduce((s,r)=>s+r.amount,0);
   $("impSum").replaceChildren(el("span",{}, el("b",{}, `${on.length} de ${impRows.length}`), " gastos seleccionados"), el("b",{class:"num"}, fmt(tot)));
   if (note) $("impSum").append(el("span",{style:"flex-basis:100%;font-size:.8rem"}, note));
-  if (impIncs.length) $("impSum").append(el("span",{style:"flex-basis:100%;font-size:.8rem"}, `También ${impIncs.length===1 ? "encontré 1 ingreso" : `encontré ${impIncs.length} ingresos`} por ${fmt(impIncs.reduce((t,x)=>t+x.a,0))}: quedan en Análisis → De dónde viene tu plata.`));
+  if (impIncs.length) $("impSum").append(el("span",{style:"flex-basis:100%;font-size:.8rem"}, `También ${impIncs.length===1 ? "encontré 1 ingreso" : `encontré ${impIncs.length} ingresos`} por ${fmt(impIncs.reduce((t,x)=>t+x.a,0))}: quedan en Ahorro → De dónde viene tu plata.`));
   $("impSave").textContent = on.length ? `Guardar ${on.length}` : impIncs.length ? "Guardar ingresos" : impRows.some(r=>r.fixNote) ? "Corregir nombres" : "Guardar";
   $("impSave").disabled = !on.length && !impIncs.length;
 }
@@ -2822,7 +2905,7 @@ function stmtForm(st){
     el("button",{class:"btn",type:"submit"},"Guardar"),
     el("p",{class:"hint",id:"stErr",style:"flex-basis:100%;margin:0"},"Copia estos 4 datos de la primera página de tu estado de cuenta nacional."));
 }
-// v103: patrimonio = depósitos e inversiones + saldo de la cuenta − préstamos por devolver. Es la misma cuenta de «Te quedó» (Análisis).
+// v103: patrimonio = depósitos e inversiones + saldo de la cuenta − préstamos por devolver. Es la misma cuenta de «Te quedó» (Ahorro).
 // Un préstamo es un ingreso de tipo «prestamo». Con x.back (hora en que lo devolviste) deja de restarse cuando anotas un saldo posterior: ahí esa plata ya salió de la cuenta.
 function netInfo(){
   const c = cashInfo(), s = c && c.s, today = todayISO();
@@ -3817,7 +3900,7 @@ function renderSavings(){
   if (box.contains(document.activeElement) && /^sav(Inc|Close)$/.test(document.activeElement.id)) return; // no redibujar mientras se escribe
   let ks = []; for (let i=11;i>=0;i--) ks.push(shiftKey(curK,-i));
   while (ks.length && !monthItems(ks[0]).length) ks.shift();
-  $("savHint").textContent = "";
+  $("savHint").textContent = ""; $("savTabWrap").hidden = true;
   if (!ks.length){ box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Aún no hay gastos anotados"), "Cuando tengas gastos, aquí verás cuánto ahorraste cada mes.")); return; }
   if (!ks.some(incOf)){
     box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Falta tu ingreso"), "Tu ahorro es lo que ganas menos lo que gastas. Anota tu sueldo para ver la gráfica. ",
@@ -3887,8 +3970,10 @@ function renderSavings(){
     el("div",{class:"cap"}, "Toca una barra para ver el mes." + (hasDash ? " Borde punteado: el mes en curso, estimado" + (hasPart ? ", o un mes con gastos incompletos." : ".") : "") + (goal ? " Línea punteada: tu meta." : "")),
     ip.full ? el("div",{class:"incr"}, el("span",{}, `Ingreso de ${name(cur.k)}`, el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, "Suma de tus ingresos anotados más abajo")), el("b",{class:"num"}, fmt(cur.inc)))
       : el("div",{class:"incr"}, el("span",{}, `${ip.n ? "Sueldo" : "Ingreso"} de ${name(cur.k)}`, el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, incFix(cur.k) ? "Corregido solo para este mes" : "Tu ingreso general. Cámbialo si ese mes fue otro")), el("div",{class:"money"}, el("span",{},"$"), inp)),
-    cur.live ? null : el("div",{class:"incr"}, el("span",{}, "Te quedó al cierre", el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, "Opcional: suma todas tus cuentas")), el("div",{class:"money"}, el("span",{},"$"), clo))),
-    ...(table ? [el("h2",{}, "Ahorro mes a mes ", el("small",{}, "en pesos")), el("div",{class:"cmp sav"}, table, el("div",{class:"cap"}, notes))] : []));
+    cur.live ? null : el("div",{class:"incr"}, el("span",{}, "Te quedó al cierre", el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, "Opcional: suma todas tus cuentas")), el("div",{class:"money"}, el("span",{},"$"), clo))));
+  $("savTabWrap").hidden = !table; if (!table) return;
+  $("savTabHint").textContent = done.length ? `${tot<0 ? "Gastas de más" : "Ahorras"} ${fmt(Math.abs(tot)/done.length)} al mes en promedio` : "Tabla con ingreso, gastos y ahorro";
+  $("savTab").replaceChildren(el("div",{class:"cmp sav"}, table, el("div",{class:"cap"}, notes)));
 }
 
 // --- v100: de dónde viene la plata: ingresos por origen, del año (agrupados por quién) o del mes elegido en la gráfica ---
@@ -3942,7 +4027,9 @@ function renderIncs(){
         document.activeElement.blur(); incForm = false; if (touched) setIncCat([x], x.c); else { saveConfig(); render(); } }},
       f, el("div",{class:"ln"}, el("div",{class:"money"}, el("span",{},"$"), a), d), c, el("div",{class:"ln"}, el("button",{class:"btn",type:"submit"},"Guardar"), el("button",{class:"btn ghost",type:"button",onclick:()=>{ incForm = false; renderIncs(); }},"Cancelar"))));
   }
-  box.replaceChildren(el("h2",{}, "De dónde viene tu plata ", el("small",{}, "ingresos")), el("div",{class:"cmp incs"}, ...kids.filter(Boolean)));
+  const yl = Object.keys(config.incs||{}).filter(m=>m.startsWith(y)).flatMap(incList), yo = yl.filter(x=>x.c!=="sueldo" && !NO_INC.includes(x.c)).reduce((t,x)=>t+incShow(x),0), nc = yl.filter(x=>!x.c).length;
+  $("incHint").textContent = !yl.length ? "Aún no hay ingresos anotados" : `${fmt(yo)} aparte del sueldo en ${y}` + (nc ? ` · ${nc} sin clasificar` : "");
+  box.replaceChildren(el("div",{class:"cmp incs"}, ...kids.filter(Boolean)));
 }
 
 // --- 4. comparación con meses anteriores ---
@@ -3954,7 +4041,7 @@ function renderCompare(){
   // v90: los meses sin datos del comienzo no ocupan espacio (mínimo 3 barras)
   while (data.length>3 && !data[0].n) data.shift();
   const withData = data.filter(d=>d.n);
-  $("cmpHint").textContent = withData.length>1 ? (live ? `al día ${mi.dayNow}` : `últimos ${data.length} meses`) : "";
+  $("cmpHint").textContent = "Aún no hay meses para comparar";
   if (withData.length<2){ box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Aún no hay meses para comparar"), "Cuando tengas gastos de dos meses o más, aquí verás qué subió y qué bajó.")); return; }
   const cur = data[data.length-1]; if (live) cur.p = Math.max(pace.projected, cur.s);
   const max = Math.max(...data.map(d=>Math.max(d.s, d.p||0, d.n ? d.b : 0)), 1);
@@ -3989,6 +4076,7 @@ function renderCompare(){
   const prevSame = loadMonthLocal(prevK).filter(counts).filter(sameDay).reduce((s,x)=>s+x.amount,0);
   const prevHas = loadMonthLocal(prevK).length>0;
   const tot = cur.s - prevSame, pm = MONTHS[+prevK.slice(5)-1];
+  $("cmpHint").textContent = !prevHas ? `Últimos ${data.length} meses` : Math.abs(tot)<1000 ? `Casi igual que en ${pm}` : `${fmt(Math.abs(tot))} ${tot>0?"más":"menos"} que en ${pm}${live ? " a esta fecha" : ""}`;
   const rows = el("div",{class:"rows num"},
     el("div",{}, el("span",{}, live ? `Total contra ${pm} al día ${mi.dayNow}` : `Total contra ${pm}`), el("b",{}, prevHas ? `${tot>0?"▲ +":tot<0?"▼ −":""}${fmt(Math.abs(tot))}` : "sin datos")),
     (up.length||dn.length) ? el("div",{class:"sub"}, el("span",{}, "Del día a día (sin pagos fijos):")) : null,
@@ -4034,7 +4122,8 @@ function renderBudTips(){
 }
 // ---------- Mes ordenado (v87) ----------
 // Cuadro «Por revisar»: los avisos de Mes van juntos, uno por línea; al tocar uno se abre el aviso completo.
-var catsAll = false, fixOpen = false, revOpen = "", reviewNew = "";
+const MOVE_SHOW = 8;
+var movesAll = false, catsAll = false, fixOpen = false, revOpen = "", reviewNew = "";
 const CAT_SHOW = 5;
 function goMoves(){
   if ($("viewMes").hidden) show("mes"); else render();
@@ -4054,7 +4143,7 @@ function renderRevBox(){
   add("dapAlert","warn","⏱", $("dapAlertTx").textContent, "Toca para verlo en Patrimonio", ()=>show("pat"));
   add("bkNote","bad","⬇", /último respaldo/.test($("bkNoteTx").textContent) ? firstSentence($("bkNoteTx").textContent) : "Aún no tienes un respaldo", "Tus datos viven solo en este celular");
   add("setupNote","","＋", "Arma tu presupuesto", "Aún no defines cuánto gastar por categoría", ()=>show("pres"));
-  if (reviewNew) rows.push({id:"", kind:"", ico:"✓", title:`Así te fue en ${reviewNew}`, sub:"Mira el resumen del mes que terminó", act:()=>{ show("ana"); setTimeout(()=>$("reviewWrap").scrollIntoView({behavior:"smooth",block:"start"}), 60); }});
+  if (reviewNew) rows.push({id:"", kind:"", ico:"✓", title:`Así te fue en ${reviewNew}`, sub:"Mira el resumen del mes que terminó", act:()=>{ show("ana"); goFold("review"); }});
   if (revOpen && !rows.some(r=>r.id===revOpen)) revOpen = "";
   list.replaceChildren();
   rows.forEach(r=>{
@@ -4077,6 +4166,7 @@ function renderReview(){
   const pm = MONTHS[+pk.slice(5)-1], sp = catSpent(pk), spent = Object.values(sp).reduce((s,v)=>s+v,0), b = budTotal(pk), inc = incOf(pk);
   const kids = [el("div",{class:"gh"}, el("b",{}, `Así te fue en ${pm}`), fresh ? el("button",{class:"linkbtn",type:"button",onclick:()=>{ seen[pk] = Date.now(); LS.set("reviewSeen", seen); renderReview(); renderRevBox(); }}, "Listo") : null)];
   kids.push(el("div",{class:"big2 num",style:b && spent>b ? "color:var(--bad)" : ""}, b ? (spent<=b ? `${fmt(b-spent)} bajo el presupuesto` : `Te pasaste ${fmt(spent-b)}`) : `Gastaste ${fmt(spent)}`));
+  $("reviewHint").textContent = `${pm[0].toUpperCase()+pm.slice(1)}: ` + (b ? (spent<=b ? `${fmt(b-spent)} bajo el presupuesto` : `te pasaste ${fmt(spent-b)}`) : `gastaste ${fmt(spent)}`);
   const lines = [];
   if (b) lines.push(`Gastaste ${fmt(spent)} de ${fmt(b)} presupuestados.`);
   const withB = config.cats.filter(c=>plainCat(c) && bud(c,pk)>0);
@@ -4456,7 +4546,7 @@ function cumBy(k, filt){
 }
 function renderFlow(){
   const box = $("flowBox"), k = viewMonth, mi = monthInfo(k), pk = shiftKey(k,-1);
-  if (!monthItems(k).length || !mi.dayNow){ $("flowHint").textContent = ""; box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Aún no hay gastos este mes"), "Cuando anotes o subas gastos, aquí verás cómo avanza el mes día a día.")); return; }
+  if (!monthItems(k).length || !mi.dayNow){ $("flowHint").textContent = "Aún no hay gastos este mes"; box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Aún no hay gastos este mes"), "Cuando anotes o subas gastos, aquí verás cómo avanza el mes día a día.")); return; }
   const cur = cumBy(k), prev = monthItems(pk).length ? cumBy(pk) : null, budget = budTotal(k), p = paceInfo(k);
   const pDays = prev ? prev.length-1 : 0, X = Math.max(mi.daysIn, pDays), endV = mi.isCur ? Math.max(p.projected, cur[mi.dayNow]) : cur[mi.daysIn];
   const max = Math.max(budget, endV, prev ? prev[pDays] : 0, 1)*1.08, W = 320, H = 150;
@@ -4500,7 +4590,7 @@ function renderFlow(){
   plot.addEventListener("blur", off);
   const axis = el("div",{class:"ax num","aria-hidden":"true"}, el("span",{},"1"), el("span",{},String(Math.round(X/2))), el("span",{},String(X)));
   const leg = el("div",{class:"leg"}, el("span",{}, el("i",{class:"lcu"}), "Este mes"), prev ? el("span",{}, el("i",{class:"lpv"}), pm[0].toUpperCase()+pm.slice(1)) : null, mi.isCur && dN<mi.daysIn ? el("span",{}, el("i",{class:"lpj"}), "Si sigues así") : null, budget ? el("span",{}, el("i",{class:"lbd"}), "Presupuesto") : null);
-  $("flowHint").textContent = "gasto acumulado";
+  $("flowHint").textContent = mi.isCur && dN<mi.daysIn ? `A este ritmo terminas en ${fmt(endV)}` : `Gastaste ${fmt(cur[dN])}`;
   box.replaceChildren(el("div",{class:"cmp flow"}, leg, plot, axis, cap, calendar(k, mi)));
 }
 // Calendario: compras del día a día por día; días sin gastos y el día de la semana en que más gastas
@@ -4559,7 +4649,7 @@ function antSuggest(){
   const cur = mkey(todayISO()), ks = antDone([3,2,1].map(i=>shiftKey(cur,-i))); if (!ks.length) return 0;
   return Math.round(ks.reduce((t,k)=>t+antSum(antItems(k)),0)/ks.length*0.8/1000)*1000;
 }
-function goAnts(){ viewMonth===mkey(todayISO()) || (viewMonth = mkey(todayISO()), watchMonth()); show("ana"); setTimeout(()=>$("antWrap").scrollIntoView({behavior:"smooth",block:"start"}), 60); }
+function goAnts(){ viewMonth===mkey(todayISO()) || (viewMonth = mkey(todayISO()), watchMonth()); show("ana"); goFold("ant"); }
 $("antLine").onclick = goAnts;
 const antBar = (s, goal) => el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100,s/goal*100)}%;background:${s>goal?"var(--bad)":s>=goal*.8?"var(--warn)":"var(--accent)"}`}));
 // línea en Mes, solo si hay meta
@@ -4577,7 +4667,7 @@ function renderAnts(){
   const data = ks.map(kk=>{ const l = kk===k ? ants : antItems(kk); return {k:kk, l, s:antSum(l), n:l.length}; });
   const yTot = data.reduce((t,d)=>t+d.s,0), yN = data.reduce((t,d)=>t+d.n,0);
   wrap.hidden = !mi.dayNow || (yN<5 && !config.ant); if (wrap.hidden) return;
-  $("antHint").textContent = `compras de hasta ${fmt(max)}`;
+  $("antHint").textContent = `${fmt(tot)} en compras de hasta ${fmt(max)}`;
   const mName = kk => `${MONTHS[+kk.slice(5)-1]} ${kk.slice(0,4)}`, veces = n => `${n} ${n===1?"vez":"veces"}`, compras = n => `${n} ${n===1?"compra chica":"compras chicas"}`;
   const kids = [];
   // 1. este mes y la meta
