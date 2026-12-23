@@ -1,9 +1,11 @@
 var BANCO = 'BancoEstado'; // o 'Banco de Chile'
-var VERSION_SCRIPT = 8; // la app muestra este número junto a «Copiar código del script»
+var VERSION_SCRIPT = 9; // la app muestra este número junto a «Copiar código del script»
 var BUSQUEDA = BANCO === 'Banco de Chile'
   ? 'from:bancochile.cl {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:uso} newer_than:400d'
   : '{from:bancoestado subject:BancoEstado} {subject:compra subject:cargo subject:transferencia subject:giro subject:pago subject:traspaso subject:dinero} newer_than:400d';
 var BUSQUEDA_DAP = 'from:bancoestado "Plazo" {"Depósito a Plazo" "Deposito a Plazo"} newer_than:400d';
+// Plata que devuelves desde Copec Pay a tu cuenta del banco: la app la resta de lo que cargaste. No se leen las compras hechas con Copec Pay, porque la carga ya cuenta como gasto.
+var BUSQUEDA_COPEC = 'from:copecpay.cl subject:retiro newer_than:400d';
 
 var RESPALDO = 'Mis Gastos - respaldo.json';
 
@@ -79,7 +81,8 @@ function json_(o) {
 
 function leer_(since) {
   var q = BUSQUEDA;
-  if (since) q += ' after:' + Utilities.formatDate(new Date(since - 2 * 86400000), 'GMT', 'yyyy/MM/dd');
+  var desde = since ? ' after:' + Utilities.formatDate(new Date(since - 2 * 86400000), 'GMT', 'yyyy/MM/dd') : '';
+  q += desde;
   var out = [], ids = {};
   var threads = [];
   for (var start = 0; start < 1000; start += 100) {
@@ -92,6 +95,13 @@ function leer_(since) {
       if (since && m.getDate().getTime() < since - 2 * 86400000) return;
       var it = parsear_(m);
       if (it) { ids[it.id] = 1; out.push(it); }
+    });
+  });
+  GmailApp.search(BUSQUEDA_COPEC + desde, 0, 100).forEach(function (t) {
+    t.getMessages().forEach(function (m) {
+      if (since && m.getDate().getTime() < since - 2 * 86400000) return;
+      var it = retiroCopec_(m);
+      if (it && !ids[it.id]) { ids[it.id] = 1; out.push(it); }
     });
   });
   var props = PropertiesService.getScriptProperties(), cards = {};
@@ -194,6 +204,27 @@ function parsear_(m) {
     merchant: merchant,
     pay: pay,
     card: card,
+    subject: subj.slice(0, 120)
+  };
+}
+
+// «Tu retiro se realizó con éxito» de Copec Pay. El texto plano del correo no trae el monto: hay que leer el HTML.
+function retiroCopec_(m) {
+  var subj = m.getSubject() || '';
+  if (!/retiro/i.test(subj)) return null;
+  var body = (m.getBody() || '').replace(/<!--[\s\S]*?-->|<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  if (!/retiro se realiz[oó] con [eé]xito/i.test(subj + ' ' + body)) return null;
+  var mm = body.match(/Monto\s*:?\s*\$\s*(\d{1,3}(?:\.\d{3})+|\d+)/i);
+  var amount = mm ? Number(mm[1].replace(/\./g, '')) : 0;
+  if (!amount) return ignorado_(m, 'retiro de Copec Pay sin monto');
+  var f = body.match(/Fecha y hora\s*:?\s*(\d{4}-\d{2}-\d{2})/i);
+  return {
+    kind: 'retirocopec',
+    id: m.getId(),
+    date: f ? f[1] : Utilities.formatDate(m.getDate(), 'America/Santiago', 'yyyy-MM-dd'),
+    amount: amount,
+    merchant: 'Devuelto desde Copec Pay',
+    pay: 'debito',
     subject: subj.slice(0, 120)
   };
 }
