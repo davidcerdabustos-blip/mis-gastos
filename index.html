@@ -448,6 +448,17 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 .sav .col i.proj.dn,.sav .col.on i.proj.dn{background:transparent;border:2px dashed color-mix(in srgb,var(--bad) 55%,var(--surface));border-top:0;border-radius:0 0 4px 4px}
 .sav .incr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.86rem;border-top:1px solid var(--line);padding-top:12px}
 .sav .col:first-child .vl{left:0;right:auto} .sav .col:last-of-type .vl{left:auto;right:0}
+.sav .tw{overflow-x:auto}
+.sav table{width:100%;border-collapse:collapse;font-size:min(.86rem,3.1vw);font-variant-numeric:tabular-nums}
+.sav th,.sav td{padding:7px 0 7px 6px;text-align:right;white-space:nowrap}
+.sav th:first-child,.sav td:first-child{text-align:left;padding-left:0;text-transform:capitalize}
+.sav thead th{font-size:min(.76rem,3vw);color:var(--muted);font-weight:600;vertical-align:bottom;white-space:normal;text-transform:none!important}
+.sav tbody th{font-weight:600}
+.sav tbody tr{border-top:1px solid var(--line)}
+.sav td.sv{font-weight:700} .sav td.sv.bad{color:var(--bad)}
+.sav tr.live :is(th,td){color:var(--muted);font-style:italic}
+.sav tr.tot :is(th,td){font-weight:700;border-top:2px solid var(--line);text-transform:none}
+html.priv .sav td{filter:blur(7px);transition:filter .2s}
 .sav .cap b{color:var(--fg)}
 html.priv .sav :is(.big2,.cap,.vl,.incr input:not(:focus)){filter:blur(7px);transition:filter .2s}
 .cmp .rows{display:grid;gap:6px;font-size:.86rem}
@@ -1366,6 +1377,8 @@ function rollIn(c, k, depth){
 }
 // v94: ingreso de un mes. config.incomes["AAAA-MM"] corrige solo ese mes (aguinaldo, bono, otro sueldo); si no hay, vale el ingreso general.
 const incFix = k => { const v = (config.incomes||{})[k]; return v>0 ? v : 0; };
+// v99: plata que quedó en todas las cuentas al cerrar un mes (config.closes["AAAA-MM"]). La app no la puede calcular: se anota o viene en un archivo de corrección.
+const closeOf = k => { const v = (config.closes||{})[k]; return v>0 ? v : 0; };
 const incOf = k => incFix(k) || config.income || 0;
 const catById = id => config.cats.find(c=>c.id===id) || {id, name:"Sin categoría", color:"#64748B", budget:0};
 const initials = s => s.split(/[\s/]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
@@ -2099,7 +2112,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 98;
+const APP_VER = 99;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2837,12 +2850,14 @@ function applyCorrection(d){
   Object.keys(months).forEach(k=>saveMonth(k, months[k]));
   let inc = 0;
   Object.entries(d.incomes||{}).forEach(([k,v])=>{ const old = (config.incomes||{})[k]||0; if (old===v) return; config.incomes = config.incomes||{}; undo.incomes[k] = old; if (v>0) config.incomes[k] = v; else delete config.incomes[k]; inc++; });
-  if (inc) saveConfig();
+  let cls = 0;
+  Object.entries(d.closes||{}).forEach(([k,v])=>{ const old = closeOf(k); if (!/^\d{4}-\d{2}$/.test(k) || old===v || !(v>=0)) return; config.closes = config.closes||{}; (undo.closes = undo.closes||{})[k] = old; if (v>0) config.closes[k] = v; else delete config.closes[k]; cls++; });
+  if (inc || cls) saveConfig();
   const gone = LS.get("gmailDeleted")||[], more = (d.gone||[]).filter(g=>!gone.includes(g)), less = new Set(d.ungone||[]);
   undo.ungone = more; LS.set("gmailDeleted", [...gone.filter(g=>!less.has(g)), ...more].slice(-500));
-  if (!(n.del+n.patch+n.add+inc)) return null;
+  if (!(n.del+n.patch+n.add+inc+cls)) return null;
   items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings(); try{ renderWealth(); }catch(e){}
-  return {n, inc, undo};
+  return {n, inc, cls, undo};
 }
 function renderUndo(){ $("bkUndo").hidden = !LS.get("fixUndo"); }
 $("bkUndo").onclick = ()=>{
@@ -2894,9 +2909,9 @@ $("bkFile").addEventListener("change", async e=>{
     if (d && d.app==="mis-gastos-correccion"){
       if (!hasData()){ $("bkState").textContent = "Esa corrección es para tus gastos ya anotados: ábrela en el celular donde los tienes, o carga primero tu respaldo."; e.target.value = ""; return; }
       const r = applyCorrection(d);
-      if (r){ LS.set("fixUndo", r.undo); renderUndo(); }
+      if (r && r.n.del+r.n.patch+r.n.add+r.inc){ LS.set("fixUndo", r.undo); renderUndo(); } // solo cierres: no pisa el deshacer de una corrección mayor
       const pl = (n,a,b) => `${n} ${n===1?a:b}`;
-      $("bkState").textContent = r ? `Corrección lista: quité ${pl(r.n.del,"movimiento","movimientos")}, corregí ${r.n.patch}, agregué ${r.n.add} y puse el ingreso real de ${pl(r.inc,"mes","meses")}.` : "Esa corrección ya estaba aplicada: no cambié nada.";
+      $("bkState").textContent = r && r.cls && !(r.n.del+r.n.patch+r.n.add+r.inc) ? `Listo: anoté cuánto te quedó al cierre de ${pl(r.cls,"mes","meses")}. Míralo en Análisis.` : r ? `Corrección lista: quité ${pl(r.n.del,"movimiento","movimientos")}, corregí ${r.n.patch}, agregué ${r.n.add} y puse el ingreso real de ${pl(r.inc,"mes","meses")}.` : "Esa corrección ya estaba aplicada: no cambié nada.";
       e.target.value = ""; return;
     }
     const n = restoreData(d);
@@ -3485,7 +3500,7 @@ function renderGoalInputs(){
 var savSel = null, savView = null;
 function renderSavings(){
   const box = $("savBox"), curK = mkey(todayISO());
-  if (box.contains(document.activeElement) && document.activeElement.id==="savInc") return; // no redibujar mientras se escribe
+  if (box.contains(document.activeElement) && /^sav(Inc|Close)$/.test(document.activeElement.id)) return; // no redibujar mientras se escribe
   let ks = []; for (let i=11;i>=0;i--) ks.push(shiftKey(curK,-i));
   while (ks.length && !monthItems(ks[0]).length) ks.shift();
   $("savHint").textContent = "";
@@ -3533,13 +3548,29 @@ function renderSavings(){
     config.incomes = Object.assign({}, config.incomes); if (v && v!==config.income) config.incomes[cur.k] = v; else delete config.incomes[cur.k];
     saveConfig(); setTimeout(render, 0);
   });
+  // tabla mes a mes, con los mismos números de las barras
+  const n0 = v => (v<0 ? "−" : "") + (dotted(Math.abs(Math.round(v))) || "0"), td = (t,c) => el("td",c?{class:c}:{}, t), th = (t,sc) => el("th",{scope:sc}, t);
+  const rowsT = data.filter(d=>d.ok), years = new Set(rowsT.map(d=>d.k.slice(0,4))).size>1, hasClose = rowsT.some(d=>closeOf(d.k));
+  const sum = f => done.reduce((s,d)=>s+d[f],0), last = hasClose ? 1 : 0;
+  const table = rowsT.length ? el("div",{class:"tw"}, el("table",{"aria-label":"Ahorro mes a mes, en pesos"},
+    el("thead",{}, el("tr",{}, th("Mes","col"), th("Ingreso","col"), th("Gastos","col"), th("Ahorro","col"), last ? th("Te quedó","col") : null)),
+    el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(d.inc)), td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(closeOf(d.k) ? n0(closeOf(d.k)) : "—") : null)),
+      ...(done.length>1 ? [["Total",1],["Prom.",done.length]].map(([t,q])=>el("tr",{class:"tot"}, th(t,"row"), td(n0(sum("inc")/q)), td(n0(sum("spent")/q)), td(n0(tot/q), "sv"+(tot<0?" bad":"")), last ? td("") : null)) : [])))) : null;
+  const notes = [rowsT.some(d=>d.live) ? "* Mes en curso, estimado; no entra en el total." : "", rowsT.some(d=>d.part) ? "** Gastos incompletos; no entra en el total." : "",
+    hasClose ? "«Te quedó» es la plata de todas tus cuentas al cerrar el mes, con los depósitos a plazo." : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
+  const clo = el("input",{id:"savClose",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Lo que te quedó al cierre de ${name(cur.k)}`}); clo.value = dotted(closeOf(cur.k));
+  clo.addEventListener("input", ()=>{ clo.value = dotted(digits(clo.value)); });
+  clo.addEventListener("keydown", e=>{ if (e.key==="Enter") clo.blur(); });
+  clo.addEventListener("blur", ()=>{ const v = digits(clo.value); if (v===closeOf(cur.k)) return; config.closes = Object.assign({}, config.closes); if (v) config.closes[cur.k] = v; else delete config.closes[cur.k]; saveConfig(); setTimeout(render, 0); });
   const hasDash = data.some(d=>d.ok && d.live), hasPart = data.some(d=>d.ok && d.part);
   box.replaceChildren(el("div",{class:"cmp sav"},
     el("div",{}, el("div",{class:"big2 num",style:cur.ok && cur.v<0 ? "color:var(--bad)" : ""}, head), el("div",{class:"cap num",style:"margin-top:4px"}, det)),
     chart, lbls,
     done.length ? el("div",{class:"cap num"}, `En los meses cerrados ${tot>=0 ? "ahorraste" : "gastaste de más"} `, el("b",{}, fmt(Math.abs(tot))), done.length>1 ? ` en total, ${fmt(Math.abs(tot)/done.length)} al mes en promedio.` : ".") : null,
     el("div",{class:"cap"}, "Toca una barra para ver el mes." + (hasDash ? " Borde punteado: el mes en curso, estimado" + (hasPart ? ", o un mes con gastos incompletos." : ".") : "") + (goal ? " Línea punteada: tu meta." : "")),
-    el("div",{class:"incr"}, el("span",{}, `Ingreso de ${name(cur.k)}`, el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, incFix(cur.k) ? "Corregido solo para este mes" : "Tu ingreso general. Cámbialo si ese mes fue otro")), el("div",{class:"money"}, el("span",{},"$"), inp))));
+    el("div",{class:"incr"}, el("span",{}, `Ingreso de ${name(cur.k)}`, el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, incFix(cur.k) ? "Corregido solo para este mes" : "Tu ingreso general. Cámbialo si ese mes fue otro")), el("div",{class:"money"}, el("span",{},"$"), inp)),
+    cur.live ? null : el("div",{class:"incr"}, el("span",{}, "Te quedó al cierre", el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, "Opcional: suma todas tus cuentas")), el("div",{class:"money"}, el("span",{},"$"), clo))),
+    ...(table ? [el("h2",{}, "Ahorro mes a mes ", el("small",{}, "en pesos")), el("div",{class:"cmp sav"}, table, el("div",{class:"cap"}, notes))] : []));
 }
 
 // --- 4. comparación con meses anteriores ---
