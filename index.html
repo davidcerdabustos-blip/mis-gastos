@@ -1461,7 +1461,8 @@ function sameFrom(a, b){
 }
 const incRule = f => ((config.incRules||[]).find(r=>sameFrom(r.f, f))||{}).c || "";
 function incGuess(desc, f, a){
-  if (config.income ? a>=config.income/2 : /REMUNERAC|SUELDO/i.test(desc)) return "sueldo";
+  // muy por encima del sueldo no se da por sueldo: queda sin clasificar
+  if (config.income ? a>=config.income/2 && a<=config.income*2 : /REMUNERAC|SUELDO/i.test(desc)) return "sueldo";
   return incRule(f) || (/INTERES|CASH ?BACK/i.test(desc) ? "interes" : /\bTEF\b|TRANSFERENCIA DE/i.test(desc) ? "tercero" : "");
 }
 function incFrom(desc){
@@ -2331,7 +2332,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 104;
+const APP_VER = 105;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2589,13 +2590,21 @@ let fabY = 0; addEventListener("scroll", ()=>{ const y = scrollY; if (Math.abs(y
 $("impCancel").onclick = closeImport;
 $("impScrim").addEventListener("click",e=>{ if (e.target===$("impScrim")) closeImport(); });
 
+// plata propia que vuelve de una inversión: lo ganado se anota aparte (dapInterest), el capital no es ingreso
+const ownBack = x => /DEP[OÓ]?S?\w*\.?\s*(?:A\s*)?PLAZO|\bDAP\b|(?:CANCELACI[OÓ]N|LIQUIDACI[OÓ]N) DEP|\bRESCATE\b/i.test(x.desc)
+  // con glosa genérica («OTROS ABONOS»): calza con un depósito que venció esos días, o con el que lo renovó. Nunca un monto parecido al sueldo
+  || x.amount>(config.income||0)*2 && wealth.inv.some(d=>{
+    if (d.type!=="dap" || !d.amount || !d.start || !d.end) return false;
+    const near = iso => Math.abs(dayDiff(iso, x.date))<=5, f = dapCalc(d).final;
+    return near(d.end) && x.amount>=d.amount && x.amount<=f+1000 || near(d.start) && Math.abs(x.amount-d.amount)<=d.amount*.03;
+  });
 // abonos que son plata nueva: sin traspasos entre cuentas propias ni depósitos a plazo
 function newIncomes(text, list){
   const ls = String(text||"").split(/\r?\n/), i = ls.findIndex(l=>/^\s*nombre\s*(?:[;\t]|\s{2,}|$)/i.test(l));
   const own = i>=0 ? (ls[i+1]||"").split(/[;\t]|\s{2,}/).map(c=>c.trim()).filter(Boolean)[0] : (String(text||"").toUpperCase().match(/TEF (?:A|DE) CUENTA\s+([A-ZÑ ]{8,40})/)||[])[1];
   if (own && incWords(own).length>=3) config.ownFull = own.trim();
   const seen = new Set();
-  return list.filter(x=>!/MIS CUENTAS|TEF DE CUENTA|DEP[OÓ]SITO A PLAZO|\bDAP\b|SALDO|TOTAL/i.test(x.desc)).map(x=>({d:x.date, f:incFrom(x.desc), a:x.amount, c:incGuess(x.desc, incFrom(x.desc), x.amount)}))
+  return list.filter(x=>!/MIS CUENTAS|TEF DE CUENTA|SALDO|TOTAL/i.test(x.desc) && !ownBack(x)).map(x=>({d:x.date, f:incFrom(x.desc), a:x.amount, c:incGuess(x.desc, incFrom(x.desc), x.amount)}))
     .filter(x=>!(config.ownFull && sameFrom(config.ownFull, x.f)))
     .filter(x=>{ const o = [shiftKey(mkey(x.d),-1), mkey(x.d), shiftKey(mkey(x.d),1)].flatMap(incList).find(y=>!seen.has(y.id) && y.a===x.a && Math.abs(dayDiff(y.d,x.d))<=3); if (o) seen.add(o.id); return !o; });
 }
