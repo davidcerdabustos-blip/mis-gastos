@@ -435,6 +435,21 @@ h2 .h2r{flex-wrap:wrap;justify-content:flex-end;row-gap:4px}
 .cmp .lbls span{flex:1;text-align:center;font-size:.72rem;color:var(--muted);font-weight:600;text-transform:capitalize}
 .cmp .lbls span.on{color:var(--fg)}
 .cmp .cap{font-size:.8rem;color:var(--muted);min-height:1.2em}
+/* Ahorro por mes (v92): barras hacia arriba (ahorro) o hacia abajo (gastaste más que tu ingreso) desde una línea de cero */
+.sav .big2{font-size:1.5rem;font-weight:800;line-height:1.15}
+.sav .chart{height:170px;gap:6px;padding:0;margin:18px 0 0;border-bottom:0}
+.sav .chart.neg{margin-bottom:16px}
+.sav .lbls{gap:6px}
+.sav .zero{position:absolute;left:0;right:0;height:1px;background:var(--muted);opacity:.6;pointer-events:none}
+.sav .goalln{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--fg);opacity:.45;pointer-events:none}
+.sav .col i{position:absolute;left:50%;transform:translateX(-50%);width:100%;max-width:44px}
+.sav .col i.dn{border-radius:0 0 4px 4px;background:color-mix(in srgb,var(--bad) 45%,var(--surface))}
+.sav .col.on i.dn{background:var(--bad)}
+.sav .col i.proj.dn,.sav .col.on i.proj.dn{background:transparent;border:2px dashed color-mix(in srgb,var(--bad) 55%,var(--surface));border-top:0;border-radius:0 0 4px 4px}
+.sav .incr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.86rem;border-top:1px solid var(--line);padding-top:12px}
+.sav .col:first-child .vl{left:0;right:auto} .sav .col:last-of-type .vl{left:auto;right:0}
+.sav .cap b{color:var(--fg)}
+html.priv .sav :is(.big2,.cap,.vl,.incr input:not(:focus)){filter:blur(7px);transition:filter .2s}
 .cmp .rows{display:grid;gap:6px;font-size:.86rem}
 .cmp .rows div{display:flex;justify-content:space-between;gap:10px}
 .cmp .rows .up b{color:var(--bad)} .cmp .rows .dn b{color:var(--accent)}
@@ -592,6 +607,9 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
 
   <main id="viewAna" hidden>
     <section class="goal" id="goalBox" hidden style="margin-top:6px"></section>
+
+    <h2>Cuánto ahorras cada mes <small id="savHint"></small></h2>
+    <div id="savBox"></div>
 
     <h2>Cómo va el mes <small id="flowHint"></small></h2>
     <div id="flowBox"></div>
@@ -1320,6 +1338,9 @@ function rollIn(c, k, depth){
   const pk = shiftKey(k,-1), spent = monthItems(pk).filter(counts).filter(x=>x.cat===c.id).reduce((t,x)=>t+x.amount,0);
   return bud(c,pk) + rollIn(c,pk,depth+1) - spent;
 }
+// v92: ingreso de un mes. config.incomes["AAAA-MM"] corrige solo ese mes (aguinaldo, bono, otro sueldo); si no hay, vale el ingreso general.
+const incFix = k => { const v = (config.incomes||{})[k]; return v>0 ? v : 0; };
+const incOf = k => incFix(k) || config.income || 0;
 const catById = id => config.cats.find(c=>c.id===id) || {id, name:"Sin categoría", color:"#64748B", budget:0};
 const initials = s => s.split(/[\s/]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join("").toUpperCase();
 
@@ -1335,7 +1356,7 @@ function render(){
   $("monthLbl").textContent = innerWidth<400 ? `${MONTHS[m-1].slice(0,3)} ${y}` : `${MONTHS[m-1]} ${y}`;
   const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
   const budget = budTotal(viewMonth);
-  const income = config.income||0;
+  const income = incOf(viewMonth);
   const daysIn = new Date(y,m,0).getDate();
   const isCur = viewMonth===mkey(todayISO());
   const dayNow = isCur ? new Date().getDate() : (viewMonth<mkey(todayISO()) ? daysIn : 0);
@@ -1455,7 +1476,7 @@ function render(){
       el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, !its.length ? "sin uso" : (allPay?Math.round(tot/allPay*100):0)+"% de lo comprado" + (off ? " · se paga el próximo mes" : ""))));
   });
 
-  try{ renderAlerts(); }catch(e){} try{ renderBkNote(); }catch(e){} try{ renderWeek(); }catch(e){} try{ renderFlow(); }catch(e){} try{ renderAnts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderCompare(); }catch(e){} try{ renderRevBox(); }catch(e){}
+  try{ renderAlerts(); }catch(e){} try{ renderBkNote(); }catch(e){} try{ renderWeek(); }catch(e){} try{ renderFlow(); }catch(e){} try{ renderAnts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderSavings(); }catch(e){} try{ renderCompare(); }catch(e){} try{ renderRevBox(); }catch(e){}
 
   // movimientos
   renderChips(); try{ renderSearchAll(); }catch(e){}
@@ -1623,10 +1644,11 @@ function renderRollChips(){
 let budgetTimer = null;
 function queueConfigSave(){ clearTimeout(budgetTimer); budgetTimer = setTimeout(saveConfig, 600); }
 function renderTotals(){
-  const budget = budTotal(viewMonth), inc = config.income||0;
+  const budget = budTotal(viewMonth), inc = incOf(viewMonth);
   const t = $("totals"); t.replaceChildren(...[
     el("div",{}, el("span",{},"Total presupuestado para "+MONTHS[+viewMonth.slice(5)-1].toLowerCase()), el("b",{},fmt(budget))),
     debtCuotasFor(viewMonth) ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotasFor(viewMonth)))) : null,
+    incFix(viewMonth) ? el("div",{}, el("span",{},"Ingreso corregido para este mes"), el("b",{},fmt(inc))) : null,
     inc ? (()=>{ const left = inc-budget; return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
   ].filter(Boolean));
 }
@@ -2030,7 +2052,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 91;
+const APP_VER = 92;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -3252,16 +3274,16 @@ function renderAlerts(){
 
 // --- 5. meta de ahorro ---
 function goalSaved(){
-  const g = config.goal||{}; if (!g.total || !g.start || !(config.income>0)) return 0;
+  const g = config.goal||{}; if (!g.total || !g.start) return 0;
   let acc = 0;
   for (let k = g.start, i=0; k<mkey(todayISO()) && i<60; k = shiftKey(k,1), i++){
-    const list = loadMonthLocal(k); if (!list.length) continue;
-    acc += Math.max(0, config.income - list.filter(counts).reduce((s,x)=>s+x.amount,0));
+    const list = loadMonthLocal(k), inc = incOf(k); if (!list.length || !inc) continue;
+    acc += Math.max(0, inc - list.filter(counts).reduce((s,x)=>s+x.amount,0));
   }
   return acc;
 }
 function renderGoal(){
-  const g = config.goal||{}, box = $("goalBox"), inc = config.income||0;
+  const g = config.goal||{}, box = $("goalBox"), inc = incOf(viewMonth);
   box.hidden = !(g.amount>0);
   if (box.hidden) return;
   const p = paceInfo(viewMonth), name = g.name ? ` para ${g.name}` : "";
@@ -3305,6 +3327,67 @@ function renderGoalInputs(){
   if (document.activeElement!==$("goalAmt")) $("goalAmt").value = dotted(g.amount||0);
   if (document.activeElement!==$("goalTotal")) $("goalTotal").value = dotted(g.total||0);
   if (document.activeElement!==$("goalName")) $("goalName").value = g.name||"";
+}
+
+// --- v92: ahorro de cada mes (ingreso del mes − lo gastado), hasta 12 meses ---
+var savSel = null, savView = null;
+function renderSavings(){
+  const box = $("savBox"), curK = mkey(todayISO());
+  if (box.contains(document.activeElement) && document.activeElement.id==="savInc") return; // no redibujar mientras se escribe
+  let ks = []; for (let i=11;i>=0;i--) ks.push(shiftKey(curK,-i));
+  while (ks.length && !monthItems(ks[0]).length) ks.shift();
+  $("savHint").textContent = "";
+  if (!ks.length){ box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Aún no hay gastos anotados"), "Cuando tengas gastos, aquí verás cuánto ahorraste cada mes.")); return; }
+  if (!ks.some(incOf)){
+    box.replaceChildren(el("div",{class:"empty"}, el("b",{},"Falta tu ingreso"), "Tu ahorro es lo que ganas menos lo que gastas. Anota tu sueldo para ver la gráfica. ",
+      el("button",{class:"linkbtn",type:"button",style:"margin-top:10px",onclick:()=>{ show("pres"); $("income").focus(); }}, "Anotar mi sueldo"))); return;
+  }
+  const firstK = ks[0];
+  const data = ks.map(k=>{
+    const list = monthItems(k).filter(counts), inc = incOf(k), live = k===curK, p = live ? paceInfo(k) : null, spent = live ? Math.max(p.projected, p.spent) : monthSpent(k);
+    // si el primer mes parte a mitad de camino, su ahorro saldría inflado: se avisa y no entra al promedio
+    const part = !live && k===firstK && list.length>0 && Math.min(...list.map(x=>+x.date.slice(8,10)))>10;
+    return {k, inc, spent, live, part, now:live ? p.spent : spent, ok:inc>0 && monthItems(k).length>0, v:inc-spent};
+  });
+  if (savView!==viewMonth){ savView = viewMonth; savSel = viewMonth; }
+  if (!data.some(d=>d.k===savSel)) savSel = curK;
+  const cur = data.find(d=>d.k===savSel), goal = (config.goal||{}).amount||0;
+  const name = k => `${MONTHS[+k.slice(5)-1]} ${k.slice(0,4)}`, lab = k => MONTHS[+k.slice(5)-1].slice(0,3);
+  const short = v => { const a = Math.abs(v), g = v<0 ? "−" : ""; return a>=1e6 ? `${g}$${(a/1e6).toFixed(1).replace(".",",")} M` : `${g}$${Math.round(a/1000)} mil`; };
+  const vals = data.filter(d=>d.ok).map(d=>d.v), hi = Math.max(0, goal, ...vals), lo = Math.min(0, ...vals), span = (hi-lo)||1, zero = -lo/span*100;
+  const say = d => !d.ok ? `${name(d.k)}: sin datos` : `${name(d.k)}: ${d.live ? "a este ritmo " : ""}${d.v>=0 ? "ahorro de " : "gastaste de más "}${fmt(Math.abs(d.v))}`;
+  const chart = el("div",{class:"chart"+(lo<0?" neg":""),role:"group","aria-label":"Ahorro por mes"});
+  data.forEach(d=>{
+    const on = d.k===savSel, h = Math.abs(d.v)/span*100;
+    const col = el("button",{class:"col"+(on?" on":""),type:"button",title:say(d),"aria-label":say(d),"aria-pressed":String(on),onclick:()=>{ savSel = d.k; renderSavings(); }});
+    if (d.ok) col.append(el("i",{class:(d.live||d.part?"proj":"")+(d.v<0?" dn":""),style:d.v<0 ? `top:${100-zero}%;height:${h}%` : `bottom:${zero}%;height:${h}%`}));
+    if (d.ok && on) col.append(el("span",{class:"vl num",style:d.v<0 ? `top:calc(${100-zero+h}% + 2px)` : `bottom:calc(${zero+h}% + 3px)`}, short(d.v)));
+    chart.append(col);
+  });
+  chart.append(el("span",{class:"zero",style:`bottom:${zero}%`}));
+  if (goal) chart.append(el("span",{class:"goalln",style:`bottom:${zero+goal/span*100}%`}));
+  const lbls = el("div",{class:"lbls","aria-hidden":"true"}, ...data.map(d=>el("span",{class:d.k===savSel?"on":""}, lab(d.k))));
+  const head = !cur.ok ? "Sin datos" : cur.v>=0 ? fmt(cur.v) : `−${fmt(-cur.v)}`;
+  const det = !cur.ok ? `No hay ${cur.inc ? "gastos anotados" : "ingreso anotado"} en ${name(cur.k)}.`
+    : cur.live ? `Es lo que ${cur.v>=0 ? "ahorrarías" : "gastarías de más"} en ${name(cur.k)} si sigues a este ritmo. Llevas gastado ${fmt(cur.now)} de un ingreso de ${fmt(cur.inc)}.`
+    : `${cur.v>=0 ? "Ahorro de" : "Gastaste más que tu ingreso en"} ${name(cur.k)}: ingreso ${fmt(cur.inc)} menos ${fmt(cur.spent)} gastados.` + (cur.part ? " Ojo: ese mes tus gastos parten después del día 10, así que el ahorro real fue menor." : "");
+  const done = data.filter(d=>d.ok && !d.live && !d.part), tot = done.reduce((s,d)=>s+d.v,0);
+  if (done.length) $("savHint").textContent = done.length>1 ? `${done.length} meses cerrados` : "1 mes cerrado";
+  const inp = el("input",{id:"savInc",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Ingreso de ${name(cur.k)}`}); inp.value = dotted(cur.inc);
+  inp.addEventListener("input", ()=>{ inp.value = dotted(digits(inp.value)); });
+  inp.addEventListener("keydown", e=>{ if (e.key==="Enter") inp.blur(); });
+  inp.addEventListener("blur", ()=>{ // vacío o igual al general = usar el ingreso general
+    const v = digits(inp.value); if (v===cur.inc){ return; }
+    config.incomes = Object.assign({}, config.incomes); if (v && v!==config.income) config.incomes[cur.k] = v; else delete config.incomes[cur.k];
+    saveConfig(); setTimeout(render, 0);
+  });
+  const hasDash = data.some(d=>d.ok && d.live), hasPart = data.some(d=>d.ok && d.part);
+  box.replaceChildren(el("div",{class:"cmp sav"},
+    el("div",{}, el("div",{class:"big2 num",style:cur.ok && cur.v<0 ? "color:var(--bad)" : ""}, head), el("div",{class:"cap num",style:"margin-top:4px"}, det)),
+    chart, lbls,
+    done.length ? el("div",{class:"cap num"}, `En los meses cerrados ${tot>=0 ? "ahorraste" : "gastaste de más"} `, el("b",{}, fmt(Math.abs(tot))), done.length>1 ? ` en total, ${fmt(Math.abs(tot)/done.length)} al mes en promedio.` : ".") : null,
+    el("div",{class:"cap"}, "Toca una barra para ver el mes." + (hasDash ? " Borde punteado: el mes en curso, estimado" + (hasPart ? ", o un mes con gastos incompletos." : ".") : "") + (goal ? " Línea punteada: tu meta." : "")),
+    el("div",{class:"incr"}, el("span",{}, `Ingreso de ${name(cur.k)}`, el("small",{style:"display:block;color:var(--muted);font-size:.76rem"}, incFix(cur.k) ? "Corregido solo para este mes" : "Tu ingreso general. Cámbialo si ese mes fue otro")), el("div",{class:"money"}, el("span",{},"$"), inp))));
 }
 
 // --- 4. comparación con meses anteriores ---
@@ -3436,7 +3519,7 @@ function renderReview(){
   const show = viewMonth===cur && monthItems(pk).length>0, fresh = show && new Date().getDate()<=10 && !seen[pk];
   reviewNew = fresh ? MONTHS[+pk.slice(5)-1] : "";
   box.hidden = !show; $("reviewWrap").hidden = !show; if (!show) return;
-  const pm = MONTHS[+pk.slice(5)-1], sp = catSpent(pk), spent = Object.values(sp).reduce((s,v)=>s+v,0), b = budTotal(pk), inc = config.income||0;
+  const pm = MONTHS[+pk.slice(5)-1], sp = catSpent(pk), spent = Object.values(sp).reduce((s,v)=>s+v,0), b = budTotal(pk), inc = incOf(pk);
   const kids = [el("div",{class:"gh"}, el("b",{}, `Así te fue en ${pm}`), fresh ? el("button",{class:"linkbtn",type:"button",onclick:()=>{ seen[pk] = Date.now(); LS.set("reviewSeen", seen); renderReview(); renderRevBox(); }}, "Listo") : null)];
   kids.push(el("div",{class:"big2 num",style:b && spent>b ? "color:var(--bad)" : ""}, b ? (spent<=b ? `${fmt(b-spent)} bajo el presupuesto` : `Te pasaste ${fmt(spent-b)}`) : `Gastaste ${fmt(spent)}`));
   const lines = [];
@@ -3450,7 +3533,7 @@ function renderReview(){
   }
   const top = Object.entries(sp).sort((x,y)=>y[1]-x[1]).slice(0,3).map(([id,v])=>`${catById(id).name} ${fmt(v)}`);
   if (top.length) lines.push(`Lo que más pesó: ${top.join(" · ")}.`);
-  if (inc){ const sv = inc-spent; lines.push(sv>=0 ? `Ahorro del mes: ${fmt(sv)} (sueldo ${fmt(inc)} menos lo gastado).` : `Gastaste ${fmt(-sv)} más que tu sueldo.`); }
+  if (inc){ const sv = inc-spent; lines.push(sv>=0 ? `Ahorro del mes: ${fmt(sv)} (ingreso ${fmt(inc)} menos lo gastado).` : `Gastaste ${fmt(-sv)} más que tu ingreso.`); }
   lines.forEach(t=>kids.push(el("div",{class:"gs num"}, t)));
   const tips = budgetTips(cur);
   if (tips.length){ kids.push(el("div",{class:"rvt"}, "Ajustes sugeridos para este mes")); tips.forEach(t=>kids.push(tipRow(t))); }
@@ -3591,7 +3674,7 @@ $("dlPdf").onclick = ()=>{ $("dlScrim").hidden = true; printMonth(); };
 function printMonth(){
   const [y,m] = viewMonth.split("-").map(Number), mes = `${MONTHS[m-1]} ${y}`;
   const list = [...items].sort((a,b)=>a.date.localeCompare(b.date) || (a.ts||0)-(b.ts||0));
-  const spent = list.filter(counts).reduce((s,x)=>s+x.amount,0), budget = budTotal(viewMonth), inc = config.income||0;
+  const spent = list.filter(counts).reduce((s,x)=>s+x.amount,0), budget = budTotal(viewMonth), inc = incOf(viewMonth);
   const byCat = {}; list.filter(counts).forEach(x=>{ byCat[x.cat]=(byCat[x.cat]||0)+x.amount; });
   const cats = [...config.cats, ...Object.keys(byCat).filter(id=>!config.cats.some(c=>c.id===id)).map(catById)].filter(c=>byCat[c.id] || bud(c)).sort((a,b)=>(byCat[b.id]||0)-(byCat[a.id]||0));
   const td = (t,n) => el("td",n?{class:"n"}:{}, t), th = (t,n) => el("th",n?{class:"n"}:{}, t);

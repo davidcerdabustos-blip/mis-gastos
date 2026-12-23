@@ -9,6 +9,7 @@ App web instalable (PWA) para controlar los gastos del mes y armar un presupuest
 - Pestaña Patrimonio: depósitos a plazo (interés y aviso de vencimiento), otras inversiones y deudas con cuotas; las cuotas se descuentan en el presupuesto.
 - Avisos por correo: un Google Apps Script (gmail/Code.gs) en tu cuenta lee los avisos de compra de BancoEstado y la app los agrega sola al abrirse.
 - Resumen del mes que terminó (los primeros 10 días), ajustes de presupuesto sugeridos según tus últimos 3 meses, «Cubrir» un exceso con lo que sobra en otra categoría y búsqueda de un comercio en los últimos 12 meses.
+- Gráfica de ahorro por mes en Análisis: ingreso menos lo gastado en cada uno de los últimos 12 meses, con el ingreso corregible mes a mes.
 - «Esta semana»: cuánto te queda para compras del día a día en la semana; curva del mes contra el mes pasado con proyección; calendario de días sin gastos; gastos hormiga (compras de hasta $5.000); recordatorio de respaldo y envío del respaldo a Drive/WhatsApp; atajos al mantener presionado el ícono (Anotar gasto, Subir cartola, Presupuesto).
 - Funciona sin conexión una vez instalada.
 
