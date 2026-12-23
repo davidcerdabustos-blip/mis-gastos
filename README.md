@@ -12,6 +12,7 @@ App web instalable (PWA) para controlar los gastos del mes y armar un presupuest
 - Gráfica de ahorro por mes en Análisis: ingreso menos lo gastado en cada uno de los últimos 12 meses, con el ingreso corregible mes a mes.
 - «Esta semana»: cuánto te queda para compras del día a día en la semana; curva del mes contra el mes pasado con proyección; calendario de días sin gastos; gastos hormiga (compras de hasta $5.000); recordatorio de respaldo y envío del respaldo a Drive/WhatsApp; atajos al mantener presionado el ícono (Anotar gasto, Subir cartola, Presupuesto).
 - La publicidad del banco no se anota como gasto, y un gasto editado o cambiado de mes no se repite al releer el correo. «Cargar respaldo» acepta también un archivo de corrección, que quita, cambia y agrega movimientos puntuales sin tocar lo demás y se puede deshacer.
+- Los meses anteriores a diciembre de 2026, cuando todavía no se manejaba presupuesto, usan como presupuesto lo que se gastó en cada categoría.
 - Funciona sin conexión una vez instalada.
 
 ## Instalar en el celular

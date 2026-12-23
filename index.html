@@ -645,6 +645,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
 
     <h2><span>Presupuesto de <span id="budMonth"></span></span> <small>cambia de mes arriba</small></h2>
     <p class="hint" style="margin:-4px 0 8px">Cada mes tiene su propio presupuesto. Un mes nuevo parte con el del mes anterior; lo que cambies aquí vale para este mes y los siguientes, no para los anteriores.</p>
+    <div id="budReal" hidden></div>
     <div id="budTips" hidden></div>
     <div class="panel" id="budgetRows"></div>
     <form class="addcat" id="addCatForm">
@@ -972,7 +973,7 @@ function renderCalc(){
   const isCardCat = c => c.id==="tarjeta" || /tarjeta|cr[eé]dito\s*tc|^tc$/i.test(c.name||"");
   const near = annualDue();
   const debtsBudget = Math.round(wealth.debts.reduce((s,d)=> s + (d.type==="tarjeta" || d.annual ? 0 : ((d.left||0)>0 ? (d.cuota||0) : 0)), 0));
-  const budget = config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, viewMonth)),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
+  const budget = isReal(viewMonth) ? budTotal(viewMonth) : config.cats.reduce((s,c)=>s+(c.id==="deudas" ? debtsBudget : bud(c, viewMonth)),0), cuotas = 0, card = 0; // la tarjeta va dentro del presupuesto (su categoría), no aparte
   const disp = (st.saldo||0) + ($("cDapIn").checked ? venc : 0) + ($("cSueldoIn").checked && inc ? inc : 0);
   // v90: en el mes en curso, si el sueldo ya llegó, el saldo ya bajó por lo gastado: se descuenta solo lo que queda por gastar
   const mi = monthInfo(viewMonth), sueldoPend = $("cSueldoIn").checked && inc, spentNow = mi.isCur && !sueldoPend ? monthSpent(viewMonth) : 0;
@@ -1280,6 +1281,7 @@ function saveConfig(){
   if (mode==="db") writeDoc(base()+"/config", config);
 }
 function saveMonth(key, list){
+  realMemo = {};
   monthCache[key] = list;
   LS.set("m-"+key, list);
   if (mode==="db") writeDoc(base()+"/m-"+key, {items:list});
@@ -1320,17 +1322,24 @@ const DOW = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
 // Presupuesto por mes: config.budgets["AAAA-MM"][idCategoría]. Un mes sin cambios usa el último mes anterior que tenga;
 // si no hay ninguno, el valor general de la categoría. Cuotas de deudas y pago de tarjeta se calculan solos.
 const isAutoCat = c => c.locked || (cashMode() && (c.id==="tarjeta" || c===(config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name)))));
+// v96: meses en que todavía no se manejaba presupuesto: hasta BUD_REAL (config.budReal = "" lo apaga). Ahí el presupuesto es lo que se gastó,
+// se calcula al vuelo (si se corrige un gasto, sigue igual) y no pasa a los meses siguientes.
+const BUD_REAL = "2026-11";
+const isReal = k => k<=(config.budReal===undefined ? BUD_REAL : config.budReal);
+let realMemo = {};
+function realSpent(k){ return realMemo[k] || (realMemo[k] = (k===viewMonth ? items : loadMonthLocal(k)).filter(counts).reduce((o,x)=>{ o[x.cat] = (o[x.cat]||0)+x.amount; return o; }, {})); }
 function bud(c, k){
-  k = k || viewMonth; if (c.id==="deudas" && c.locked) return debtCuotasFor(k); if (isAutoCat(c)) return c.budget||0;
+  k = k || viewMonth; if (isReal(k)) return realSpent(k)[c.id]||0;
+  if (c.id==="deudas" && c.locked) return debtCuotasFor(k); if (isAutoCat(c)) return c.budget||0;
   const B = config.budgets || {}; let best = null;
   for (const m in B) if (m<=k && B[m] && Object.prototype.hasOwnProperty.call(B[m], c.id) && (!best || m>best)) best = m;
   return best ? (B[best][c.id]||0) : (c.budget||0);
 }
 function setBud(c, v, k){
-  k = k || viewMonth; if (c.locked) return; if (isAutoCat(c)){ c.budget = v; return; }
+  k = k || viewMonth; if (c.locked || isReal(k)) return; if (isAutoCat(c)){ c.budget = v; return; }
   config.budgets = config.budgets || {}; (config.budgets[k] = config.budgets[k] || {})[c.id] = v;
 }
-const budTotal = (k, skip) => config.cats.reduce((s,c)=>s+(skip && skip(c) ? 0 : bud(c,k)),0);
+const budTotal = (k, skip) => isReal(k) && !skip ? Object.values(realSpent(k)).reduce((s,v)=>s+v,0) : config.cats.reduce((s,c)=>s+(skip && skip(c) ? 0 : bud(c,k)),0);
 // v90: arrastre por categoría. config.roll[idCategoría] = mes desde el que se arrastra ("AAAA-MM").
 // Lo que sobra (o falta) de un mes se suma al presupuesto de esa categoría el mes siguiente. No cambia el total del mes.
 function rollIn(c, k, depth){
@@ -1353,6 +1362,7 @@ function el(tag, attrs, ...kids){
 }
 
 function render(){
+  realMemo = {};
   const [y,m] = viewMonth.split("-").map(Number);
   $("monthLbl").textContent = innerWidth<400 ? `${MONTHS[m-1].slice(0,3)} ${y}` : `${MONTHS[m-1]} ${y}`;
   const spent = items.filter(counts).reduce((s,x)=>s+x.amount,0);
@@ -1401,6 +1411,10 @@ function render(){
     const pend = fixedForMonth(viewMonth).filter(r=>r.state==="due").reduce((t,r)=>t+r.amount,0);
     if (pend) sub += ` · ${fmt(pend)} aún en pagos fijos`;
     if (income) sub += ` · Ahorro posible ${fmt(income-Math.max(spent,budget))}`;
+    if (isReal(viewMonth)){
+      $("heroLabel").textContent = "Gastaste lo presupuestado"; $("heroBig").textContent = fmt(spent);
+      sub = "El presupuesto de este mes es lo que gastaste" + (income ? ` · ${income>=spent ? "Ahorro" : "Gastaste de más"} ${fmt(Math.abs(income-spent))}` : "");
+    }
     $("heroSub").textContent = sub;
     bar.style.width = Math.min(100,spent/budget*100)+"%";
     today.hidden = !isCur; today.style.left = (dayNow/daysIn*100)+"%";
@@ -1437,7 +1451,7 @@ function render(){
     let pill = null, color = c.color;
     if (fixDone.has(c.id) && r<=1.05){ pill = el("span",{class:"pill ok"},"Pagado ✓"); }
     else if (b && r>1){ pill = el("span",{class:"pill bad"},`+${fmt(s-b)}`); }
-    else if (b && r>=0.8){ pill = el("span",{class:"pill warn"},`${Math.round(r*100)}%`); }
+    else if (b && r>=0.8 && !isReal(viewMonth)){ pill = el("span",{class:"pill warn"},`${Math.round(r*100)}%`); }
     const its = items.filter(x=>x.cat===c.id).sort((a,b2)=> b2.date.localeCompare(a.date) || b2.amount-a.amount);
     const due = fxm.filter(f=>f.cat===c.id && f.state==="due");
     const box = el("div",{class:"cat"+(open?" open":""), style:`--cc:${color}`});
@@ -1642,18 +1656,26 @@ function renderRollChips(){
     }}, (on ? "✓ " : "") + c.name));
   });
 }
+function renderReal(){
+  const on = isReal(viewMonth), box = $("budReal");
+  box.hidden = viewMonth>BUD_REAL; if (box.hidden) return;
+  box.replaceChildren(el("p",{class:"hint",style:"margin:0 0 8px"}, on ? "Hasta noviembre de 2026 el presupuesto de cada mes es lo que gastaste, porque aún no lo manejabas. Desde diciembre vale el que tú pongas."
+      : "Estás viendo el presupuesto que tenía anotado este mes."),
+    el("button",{class:"btn ghost",type:"button",style:"margin-bottom:10px",onclick:()=>{ config.budReal = on ? "" : BUD_REAL; saveConfig(); renderBudget(); render(); }}, on ? "Usar el presupuesto anotado" : "Presupuesto igual a lo gastado"));
+}
 let budgetTimer = null;
 function queueConfigSave(){ clearTimeout(budgetTimer); budgetTimer = setTimeout(saveConfig, 600); }
 function renderTotals(){
   const budget = budTotal(viewMonth), inc = incOf(viewMonth);
   const t = $("totals"); t.replaceChildren(...[
     el("div",{}, el("span",{},"Total presupuestado para "+MONTHS[+viewMonth.slice(5)-1].toLowerCase()), el("b",{},fmt(budget))),
-    debtCuotasFor(viewMonth) ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotasFor(viewMonth)))) : null,
+    debtCuotasFor(viewMonth) && !isReal(viewMonth) ? el("div",{}, el("span",{},"Incluye cuotas de deudas"), el("b",{},fmt(debtCuotasFor(viewMonth)))) : null,
     incFix(viewMonth) ? el("div",{}, el("span",{},"Ingreso corregido para este mes"), el("b",{},fmt(inc))) : null,
     inc ? (()=>{ const left = inc-budget; return el("div",{}, el("span",{}, left>=0 ? "Queda para ahorro" : "Te faltan"), el("b",{style:`color:${left>=0?"var(--accent)":"var(--bad)"}`},fmt(Math.abs(left)))); })() : null
   ].filter(Boolean));
 }
 function renderBudget(){
+  realMemo = {};
   try{ renderFixed(); }catch(e){}
   if (document.activeElement && $("viewPres").contains(document.activeElement) && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { renderTotals(); return; }
   $("income").value = dotted(config.income||0);
@@ -1666,7 +1688,8 @@ function renderBudget(){
     nameIn.addEventListener("keydown",e=>{ if (e.key==="Enter"){ e.preventDefault(); nameIn.blur(); } });
     nameIn.addEventListener("input",()=>{ nameIn.value = nameIn.value.replace(/\n/g," "); fit(); c.name = nameIn.value.trim() || c.name; queueConfigSave(); render(); });
     const amtIn = el("input",{value:dotted(bud(c)),inputmode:"numeric",placeholder:"0",autocomplete:"off","aria-label":"Presupuesto de "+c.name,id:"b-"+c.id});
-    if (c.locked){ amtIn.readOnly = true; amtIn.title = "Se calcula con las cuotas de tus deudas (Patrimonio)"; }
+    if (isReal(viewMonth)){ amtIn.readOnly = true; amtIn.title = "Este mes el presupuesto es lo que gastaste"; }
+    else if (c.locked){ amtIn.readOnly = true; amtIn.title = "Se calcula con las cuotas de tus deudas (Patrimonio)"; }
     amtIn.addEventListener("input",()=>{ const v = digits(amtIn.value); setBud(c, v); amtIn.value = dotted(v); renderTotals(); render(); queueConfigSave(); });
     const del = el("button",{class:"x",type:"button","aria-label":"Quitar "+c.name, title:"Quitar categoría"},"✕");
     del.addEventListener("click",()=>{
@@ -1676,6 +1699,7 @@ function renderBudget(){
     rows.append(el("div",{class:"brow"}, el("div",{class:"nm"}, el("i",{class:"dot",style:`background:${c.color}`}), nameIn), el("div",{class:"money"}, el("span",{},"$"), amtIn), c.locked ? el("span",{class:"x"}) : del));
   });
   renderRollChips();
+  renderReal();
   renderTotals();
   try{ renderBudTips(); }catch(e){}
 }
@@ -2059,7 +2083,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 95;
+const APP_VER = 96;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
