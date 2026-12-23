@@ -279,6 +279,11 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .nw .split div{border-radius:14px;padding:10px 12px;display:grid;gap:2px;min-width:0}
 .nw .split small{font-size:.74rem;font-weight:600}
 .nw .split b{font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nwrows{display:grid;gap:9px;font-size:.9rem}
+.nwrows>div{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.nwrows>div>b{flex:none}
+.nwrows small{display:block;color:var(--muted);font-size:.78rem}
+.nwrows .linkbtn{min-height:40px;justify-self:start}
 .nw .pos{background:var(--accent-soft)} .nw .neg{background:var(--bad-soft)}
 .wcard{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:13px 14px;display:grid;gap:8px;width:100%;text-align:left}
 .wcard .row{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
@@ -367,7 +372,7 @@ details textarea{width:100%;min-height:120px;margin:10px 0;border:1px solid var(
 .seg button{border:0;background:transparent;border-radius:9px;padding:9px 4px;font-weight:700;font-size:.85rem;color:var(--muted)}
 .seg button[aria-checked="true"]{background:var(--surface);color:var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.12)}
 .ok{color:var(--accent);font-weight:700}
-html.priv :is(#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx,.rv .big2,.rv .gs,.tip,.cover,.srch){filter:blur(7px);transition:filter .2s}
+html.priv :is(#nwSub,.nwrows b,#fixSum,#nwMonth,.big,.sub,.trio b,.split b,.amt,.pay b,.totals b,#cardNoteTx,.pill,.v,.day,.wcard .meta,#viewPres input[inputmode]:not(:focus),#viewPat .money input:not(:focus),#cDapTx,#cSueldoTx,.rv .big2,.rv .gs,.tip,.cover,.srch){filter:blur(7px);transition:filter .2s}
 .eye{border:1px solid var(--line);background:var(--surface);color:var(--fg);width:36px;height:36px;border-radius:12px;display:grid;place-items:center;margin-left:auto;flex:none}
 #monthLbl{white-space:nowrap}
 .brand small{white-space:nowrap}
@@ -813,10 +818,11 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
 
   <main id="viewPat" hidden>
     <section class="nw" aria-live="polite">
-      <div><div class="label">Ahorro e inversiones</div><div class="big num" id="nwBig">$0</div><div class="hint num" id="nwSub" style="margin:4px 0 0"></div></div>
+      <div><div class="label">Tu patrimonio</div><div class="big num" id="nwBig">$0</div><div class="hint num" id="nwSub" style="margin:4px 0 0"></div></div>
+      <div class="nwrows num" id="nwRows"></div>
       <div class="split num">
-        <div class="pos"><small>Inversiones</small><b id="nwInv">$0</b></div>
-        <div class="neg"><small>Deuda total</small><b id="nwDebt">$0</b><small id="nwMonth" style="display:block;margin-top:2px"></small></div>
+        <div class="pos"><small>Plata en tus cuentas</small><b id="nwInv">$0</b></div>
+        <div class="neg"><small id="nwDebtLb">Deuda total</small><b id="nwDebt">$0</b><small id="nwMonth" style="display:block;margin-top:2px"></small></div>
       </div>
     </section>
 
@@ -2179,7 +2185,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 100;
+const APP_VER = 103;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2606,7 +2612,7 @@ const dayDiff = (a,b) => Math.round((new Date(b+"T12:00:00") - new Date(a+"T12:0
 const addDays = (iso,n) => { const d = new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const fmtDate = iso => { const d = new Date(iso+"T12:00:00"); return `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)} ${d.getFullYear()}`; };
 const pct = n => (Math.round(n*100)/100).toLocaleString("es-CL",{maximumFractionDigits:2})+"%";
-const INV_TYPES = {dap:"Depósito a plazo", fondo:"Fondo mutuo", apv:"APV", otro:"Otra inversión"};
+const INV_TYPES = {dap:"Depósito a plazo", fondo:"Fondo mutuo", apv:"APV", cuenta:"Otra cuenta (ahorro, billetera)", otro:"Otra inversión"};
 const DEBT_TYPES = {cae:"Crédito con Aval del Estado (CAE)", fsolidario:"Fondo Solidario (cuota anual)", universitario:"Crédito universitario", tarjeta:"Tarjeta de crédito", consumo:"Crédito de consumo", hipotecario:"Crédito hipotecario", auto:"Crédito automotriz", linea:"Línea de crédito", otro:"Otra deuda"};
 function dapCalc(d){
   const plazo = Math.max(1, dayDiff(d.start, d.end));
@@ -2642,20 +2648,43 @@ function stmtForm(st){
     el("button",{class:"btn",type:"submit"},"Guardar"),
     el("p",{class:"hint",id:"stErr",style:"flex-basis:100%;margin:0"},"Copia estos 4 datos de la primera página de tu estado de cuenta nacional."));
 }
+// v103: patrimonio = depósitos e inversiones + saldo de la cuenta − préstamos por devolver. Es la misma cuenta de «Te quedó» (Análisis).
+// Un préstamo es un ingreso de tipo «prestamo». Con x.back (hora en que lo devolviste) deja de restarse cuando anotas un saldo posterior: ahí esa plata ya salió de la cuenta.
+function netInfo(){
+  const c = cashInfo(), s = c && c.s, today = todayISO();
+  // un depósito vencido ya está en la cuenta, salvo que se renueve solo o que venciera después de anotar el saldo (ese saldo todavía no lo trae)
+  const inv = wealth.inv.reduce((t,d)=>t+(d.type==="dap" ? (d.end && d.end<today && !d.renovable && !(s && s.d<d.end) ? 0 : (d.amount||0)) : invValue(d)),0);
+  const cash = c ? c.expected : (LS.get("calc")||{}).saldo||0;
+  const loans = Object.values(config.incs||{}).flat().filter(x=>x.c==="prestamo" && !(x.back && (!s || s.ts>x.back)));
+  const owed = loans.reduce((t,x)=>t+x.a,0);
+  return {c, inv, cash, loans, owed, hasCash: !!c || cash>0, total: inv+cash-owed};
+}
+function renderNet(n){
+  const row = (t, sub, v) => el("div",{}, el("span",{}, t, sub ? el("small",{}, sub) : null), el("b",{}, v));
+  const s = n.c && n.c.s, kids = [row("Depósitos e inversiones", "", fmt(n.inv))];
+  if (n.hasCash) kids.push(row("Saldo de tu cuenta", s ? `Anotado el ${fmtDate(s.d)}` + (n.c.later.length ? ", con tus movimientos desde entonces" : "") : "El último que anotaste. Actualízalo abajo para descontar tus gastos nuevos", (n.cash<0?"−":"")+fmt(Math.abs(n.cash))));
+  else kids.push(el("div",{class:"hint",style:"margin:0"}, "Falta el saldo de tu cuenta: anótalo más abajo para sumarlo."));
+  n.loans.forEach(x=>{
+    kids.push(row("Préstamo por devolver", `${x.f} · ${fmtDate(x.d)}` + (x.back ? ". Actualiza tu saldo para terminar; si la transferencia quedó anotada como gasto, bórrala." : ""), "−"+fmt(x.a)));
+    kids.push(el("button",{class:"linkbtn",type:"button",onclick:()=>{ if (x.back) delete x.back; else x.back = Date.now(); saveConfig(); render(); renderWealth(); }}, x.back ? "Aún no lo devuelvo" : "Ya lo devolví"));
+  });
+  const newLoan = s && n.loans.some(x=>!x.back && x.d>s.d);
+  if (n.c && (n.c.late || n.c.dap || newLoan)) kids.push(el("div",{class:"hint",style:"margin:0"}, newLoan ? "Ese préstamo llegó después de que anotaste tu saldo: actualízalo para que la suma sea exacta." : n.c.dap ? "Cambió un depósito a plazo desde que anotaste tu saldo: actualízalo para que la suma sea exacta." : "¿Ya llegó el sueldo? Actualiza tu saldo para que la suma sea exacta."));
+  $("nwRows").replaceChildren(...kids);
+}
 function renderWealth(){
   try{ renderCalc(); }catch(e){}
-  // Ahorro e inversiones = capital de los depósitos vigentes (sin intereses aún no pagados; los vencidos ya están en la cuenta) + otras inversiones.
-  const inv = wealth.inv.reduce((s,d)=>s+(d.type==="dap" ? (d.end && d.end<todayISO() ? 0 : (d.amount||0)) : invValue(d)),0);
+  const net = netInfo(), signed = v => (v<0?"−":"")+fmt(Math.abs(v));
   const card = cardInfo();
   const debt = wealth.debts.reduce((s,d)=>s+(d.balance||0),0) + card.owed;
-  // Lo destacado es lo que tienes ahorrado; las deudas se pagan en el tiempo y se ven aparte.
-  $("nwBig").textContent = fmt(inv);
+  // Los créditos y la tarjeta se pagan en el tiempo: se ven aparte y no se restan de lo destacado.
+  $("nwBig").textContent = signed(net.total); renderNet(net);
   $("nwBig").style.color = "var(--fg)";
-  $("nwInv").textContent = fmt(inv); $("nwDebt").textContent = fmt(debt);
+  $("nwInv").textContent = signed(net.inv+net.cash); $("nwDebtLb").textContent = net.owed ? "Otras deudas" : "Deuda total"; $("nwDebt").textContent = fmt(debt);
   const month = wealth.debts.reduce((s,d)=>s+(!d.annual && (d.left||0)>0 ? (d.cuota||0) : 0),0) + (card.dueNow||0) + annualDue().filter(d=>dayDiff(todayISO(), d.dueDate)<=31).reduce((s,d)=>s+(d.cuota||0),0);
   $("nwMonth").textContent = month ? `Este mes pagas ${fmt(month)}` : "";
   const cuotas = debtCuotas(), gan = wealth.inv.filter(d=>d.type==="dap").reduce((s,d)=>s+dapCalc(d).interes,0);
-  $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : "", debt ? `si restaras todas las deudas: ${inv-debt<0?"−":""}${fmt(Math.abs(inv-debt))}` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
+  $("nwSub").textContent = [cuotas ? `Pagas ${fmt(cuotas)} al mes en cuotas` : "", gan ? `tus depósitos ganan ${fmt(gan)} en el plazo actual` : "", debt ? `si restaras ${net.owed ? "también tus otras deudas" : "todas las deudas"}: ${signed(net.total-debt)}` : ""].filter(Boolean).join(" · ") || "Agrega tus depósitos a plazo y tus deudas para ver tu patrimonio.";
   $("invCount").textContent = wealth.inv.length ? String(wealth.inv.length) : "";
   $("debtCount").textContent = (wealth.debts.length + (card.owed?1:0)) ? String(wealth.debts.length + (card.owed?1:0)) : "";
 
@@ -2815,6 +2844,9 @@ $("fixForm").addEventListener("submit", e=>{
 (()=>{
   const save = patch => { LS.set("calc", Object.assign(LS.get("calc")||{}, patch)); renderCalc(); };
   for (const id of ["cSaldo","cColchon"]) $(id).addEventListener("input", e=>{ const v = digits(e.target.value); e.target.value = dotted(v); save(id==="cSaldo"?{saldo:v}:{colchon:v}); });
+  // el mismo saldo de la tarjeta «Plata en tu cuenta» de Mes: se guarda con su fecha
+  let typed = false; $("cSaldo").addEventListener("input", ()=>{ typed = true; });
+  $("cSaldo").addEventListener("blur", e=>{ if (!typed) return; typed = false; if (!e.target.value.trim()) return; const v = digits(e.target.value); saveCash(v, !!nearPay(todayISO()) && !!config.income && v>=config.income/2); renderWealth(); });
   $("cDapIn").addEventListener("change", e=>save({dapIn:e.target.checked}));
   $("cSueldoIn").addEventListener("change", e=>save({sueldoIn:e.target.checked}));
 })();
@@ -3634,16 +3666,17 @@ function renderSavings(){
   });
   // tabla mes a mes, con los mismos números de las barras
   const n0 = v => (v<0 ? "−" : "") + (dotted(Math.abs(Math.round(v))) || "0"), td = (t,c) => el("td",c?{class:c}:{}, t), th = (t,sc) => el("th",{scope:sc}, t);
-  const rowsT = data.filter(d=>d.ok), years = new Set(rowsT.map(d=>d.k.slice(0,4))).size>1, hasClose = rowsT.some(d=>closeOf(d.k));
+  const rowsT = data.filter(d=>d.ok), years = new Set(rowsT.map(d=>d.k.slice(0,4))).size>1, net = netInfo(), hasClose = net.hasCash || rowsT.some(d=>closeOf(d.k));
+  const quedo = d => d.live ? (net.hasCash ? net.total : 0) : closeOf(d.k); // el mes en curso: tu patrimonio de hoy
   const split = rowsT.some(d=>incList(d.k).length); rowsT.forEach(d=>{ const q = incParts(d.k); d.pay = q.pay; d.oth = q.oth; });
   const sum = f => done.reduce((s,d)=>s+d[f],0), last = hasClose ? 1 : 0;
   const table = rowsT.length ? el("div",{class:"tw"+(split && hasClose ? " six" : "")}, el("table",{"aria-label":"Ahorro mes a mes, en pesos"},
     el("thead",{}, el("tr",{}, th("Mes","col"), split ? th("Sueldo","col") : th("Ingreso","col"), split ? th("Otros","col") : null, th("Gastos","col"), th("Ahorro","col"), last ? th("Te quedó","col") : null)),
-    el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(split ? d.pay : d.inc)), split ? td(d.oth ? n0(d.oth) : "—") : null, td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(closeOf(d.k) ? n0(closeOf(d.k)) : "—") : null)),
+    el("tbody",{}, ...rowsT.map(d=>el("tr",{class:d.live?"live":""}, th(lab(d.k) + (years ? ` ${d.k.slice(2,4)}` : "") + (d.live ? "*" : d.part ? "**" : ""),"row"), td(n0(split ? d.pay : d.inc)), split ? td(d.oth ? n0(d.oth) : "—") : null, td(n0(d.spent)), td(n0(d.v), "sv"+(d.v<0?" bad":"")), last ? td(quedo(d) ? n0(quedo(d)) : "—") : null)),
       ...(done.length>1 ? [["Total",1],["Prom.",done.length]].map(([t,q])=>el("tr",{class:"tot"}, th(t,"row"), td(n0(sum(split ? "pay" : "inc")/q)), split ? td(n0(sum("oth")/q)) : null, td(n0(sum("spent")/q)), td(n0(tot/q), "sv"+(tot<0?" bad":"")), last ? td("") : null)) : [])))) : null;
   const notes = [rowsT.some(d=>d.live) ? "* Mes en curso, estimado; no entra en el total." : "", rowsT.some(d=>d.part) ? "** Gastos incompletos; no entra en el total." : "",
     split ? "«Otros» son los ingresos que no son sueldo; el detalle está abajo." : "",
-    hasClose ? "«Te quedó» es la plata de todas tus cuentas al cerrar el mes, con los depósitos a plazo." : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
+    hasClose ? "«Te quedó» es tu patrimonio al cerrar el mes: la plata de todas tus cuentas, con los depósitos a plazo."+(rowsT.some(d=>d.live) && net.hasCash ? ` En el mes en curso es el de hoy, el mismo de la pestaña Patrimonio${net.owed ? ", ya sin el préstamo que debes" : ""}.` : "") : "", "El ahorro puede diferir un poco del banco, porque la app cuenta cada compra el día que la hiciste."].filter(Boolean).join(" ");
   const clo = el("input",{id:"savClose",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":`Lo que te quedó al cierre de ${name(cur.k)}`}); clo.value = dotted(closeOf(cur.k));
   clo.addEventListener("input", ()=>{ clo.value = dotted(digits(clo.value)); });
   clo.addEventListener("keydown", e=>{ if (e.key==="Enter") clo.blur(); });
