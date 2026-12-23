@@ -684,7 +684,8 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
       </details>
       <div class="row2" id="bkShareRow" hidden><button class="btn ghost" type="button" id="bkShare">Enviar respaldo a Drive, correo o WhatsApp</button></div>
       <div id="bkDrive" hidden style="display:grid;gap:6px"><p class="hint" style="margin:0" id="bkDriveTx"></p><button class="btn ghost" type="button" id="bkRestore">Recuperar desde Google Drive</button></div>
-      <p class="hint" style="margin:0" id="bkState"></p>
+      <button class="btn ghost" type="button" id="bkUndo" hidden>Deshacer la corrección</button>
+      <p class="hint" style="margin:0" id="bkState" role="status"></p>
       <p class="hint" style="margin:0" id="bkPersist"></p>
     </div>
     <div id="gmBox">
@@ -1808,6 +1809,12 @@ $("sheet").addEventListener("submit",async e=>{
   const key = mkey(date);
   const rec = {id: editing ? editing.id : uid(), amount: editing && editing.amount<0 ? -amount : amount, cat:selCat, pay:selPay, note:$("fNote").value.trim(), date, ts: editing ? (editing.ts||Date.now()) : Date.now()};
   const ncuo = selPay==="credito" ? (+$("fCuotas").value||1) : 1;
+  // v95: al editar no se pierde de qué correo o cartola vino (si se perdía, al releer el correo el gasto entraba de nuevo)
+  if (editing){
+    ["src","gid","linkGid","fixId","debtId","stmt"].forEach(k=>{ if (editing[k]!=null) rec[k] = editing[k]; });
+    if (rec.gid) rec.ed = 1; // lo cambiaste tú: releer el correo no lo pisa
+    if (rec.fixId && mkey(editing.date)!==key) LS.set("fixedDeleted", [...(LS.get("fixedDeleted")||[]), rec.fixId].slice(-500)); // movido de mes: que no se anote otra vez en el original
+  }
   if (selPay==="credito") rec.cuoOk = 1;
   if (ncuo>1){ rec.cuotas = ncuo; if (editing && isStCuo(editing)){ rec.cuotaN = Math.min(editing.cuotaN, ncuo); if (editing.cuotaPay) rec.cuotaPay = editing.cuotaPay; } }
   let relearned = 0;
@@ -2052,7 +2059,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 94;
+const APP_VER = 95;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2763,6 +2770,48 @@ function restoreData(d){
   items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings(); try{ renderWealth(); }catch(e){}
   return n;
 }
+const monthKeys = () => { const o = []; for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k||"")) o.push(k.slice(9)); } return o.sort(); };
+// v95: archivo de corrección (cuadratura con las cartolas). A diferencia de un respaldo, quita, cambia y agrega solo movimientos puntuales,
+// así que no toca lo anotado después. Guarda lo contrario para poder deshacerlo.
+function applyCorrection(d){
+  if (!d || d.app!=="mis-gastos-correccion" || !Array.isArray(d.del) || !Array.isArray(d.patch) || !Array.isArray(d.add)) throw 0;
+  const months = {}, get = k => months[k] = months[k] || [...loadMonthLocal(k)];
+  monthKeys().forEach(get);
+  const undo = {app:"mis-gastos-correccion", deshacer:1, del:[], patch:[], add:[], incomes:{}, ungone:[]}, n = {del:0, patch:0, add:0};
+  const del = new Set(d.del);
+  Object.keys(months).forEach(k=>{ months[k] = months[k].filter(x=>{ if (!del.has(x.id)) return true; undo.add.push(x); n.del++; return false; }); });
+  d.patch.forEach(p=>{
+    for (const k of Object.keys(months)){
+      const i = months[k].findIndex(x=>x.id===p.id); if (i<0) continue;
+      const x = months[k][i], was = {}, y = {...x};
+      Object.keys(p.set).forEach(f=>{ if (x[f]===p.set[f]) return; was[f] = x[f]===undefined ? null : x[f]; if (p.set[f]===null) delete y[f]; else y[f] = p.set[f]; });
+      if (Object.keys(was).length){ months[k][i] = y; undo.patch.push({id:p.id, set:was}); n.patch++; }
+      return;
+    }
+  });
+  const all = Object.values(months).flat(), ids = new Set(all.map(x=>x.id)), gids = new Set(all.flatMap(x=>[x.gid, x.linkGid]).filter(Boolean));
+  d.add.forEach(x=>{
+    if (ids.has(x.id) || (!d.deshacer && x.gid && gids.has(x.gid)) || !(x.amount) || !/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) return;
+    get(mkey(x.date)).push(x); undo.del.push(x.id); n.add++;
+  });
+  Object.keys(months).forEach(k=>saveMonth(k, months[k]));
+  let inc = 0;
+  Object.entries(d.incomes||{}).forEach(([k,v])=>{ const old = (config.incomes||{})[k]||0; if (old===v) return; config.incomes = config.incomes||{}; undo.incomes[k] = old; if (v>0) config.incomes[k] = v; else delete config.incomes[k]; inc++; });
+  if (inc) saveConfig();
+  const gone = LS.get("gmailDeleted")||[], more = (d.gone||[]).filter(g=>!gone.includes(g)), less = new Set(d.ungone||[]);
+  undo.ungone = more; LS.set("gmailDeleted", [...gone.filter(g=>!less.has(g)), ...more].slice(-500));
+  if (!(n.del+n.patch+n.add+inc)) return null;
+  items = loadMonthLocal(viewMonth); render(); renderBudget(); renderSettings(); try{ renderWealth(); }catch(e){}
+  return {n, inc, undo};
+}
+function renderUndo(){ $("bkUndo").hidden = !LS.get("fixUndo"); }
+$("bkUndo").onclick = ()=>{
+  const b = $("bkUndo"), u = LS.get("fixUndo"); if (!u) return;
+  if (!b.dataset.armed){ b.dataset.armed = "1"; b.textContent = "¿Seguro? Toca otra vez para deshacer"; return; }
+  delete b.dataset.armed; b.textContent = "Deshacer la corrección";
+  applyCorrection(u); try{ localStorage.removeItem("gastos:fixUndo"); }catch(e){} renderUndo();
+  $("bkState").textContent = "Listo: tus gastos quedaron como antes de la corrección.";
+};
 const hasData = src => { for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k||"") && (JSON.parse(localStorage.getItem(k)||"[]")||[]).some(x=>!src || x.src===src)) return true; } return false; };
 // Copia diaria en Google Drive a través del script del correo (solo si la app tiene gastos, para no pisar un buen respaldo con uno vacío)
 async function driveBackup(force){
@@ -2801,11 +2850,21 @@ $("bkExport").onclick = ()=>{
 $("bkFile").addEventListener("change", async e=>{
   const f = e.target.files && e.target.files[0]; if (!f) return;
   try{
-    const n = restoreData(JSON.parse(await f.text()));
+    const d = JSON.parse(await f.text());
+    if (d && d.app==="mis-gastos-correccion"){
+      if (!hasData()){ $("bkState").textContent = "Esa corrección es para tus gastos ya anotados: ábrela en el celular donde los tienes, o carga primero tu respaldo."; e.target.value = ""; return; }
+      const r = applyCorrection(d);
+      if (r){ LS.set("fixUndo", r.undo); renderUndo(); }
+      const pl = (n,a,b) => `${n} ${n===1?a:b}`;
+      $("bkState").textContent = r ? `Corrección lista: quité ${pl(r.n.del,"movimiento","movimientos")}, corregí ${r.n.patch}, agregué ${r.n.add} y puse el ingreso real de ${pl(r.inc,"mes","meses")}.` : "Esa corrección ya estaba aplicada: no cambié nada.";
+      e.target.value = ""; return;
+    }
+    const n = restoreData(d);
     $("bkState").textContent = `Respaldo cargado: ${n} gastos agregados.`;
   }catch(err){ $("bkState").textContent = "Ese archivo no es un respaldo de Mis Gastos."; }
   e.target.value = "";
 });
+renderUndo();
 renderSettings();
 
 
@@ -2997,6 +3056,9 @@ $("gmSave").onclick = ()=>{
 };
 // v91: giros en cajero («Notificación de giro») y plata recibida. Se corrige aquí para que funcione también con un script publicado antiguo.
 const GIRO_RE = /\bgiros?\b|cajero|redbanc|retiro de efectivo/i;
+// v95: publicidad del banco («aprovecha y compra en cuotas», «compra, vende moneda extranjera»): el script la lee porque dice «compra», pero no es un gasto
+const PROMO_RE = /aprovecha|participa|sin inter[eé]s|precios? preferencial|moneda extranjera|descuento|sorteo|gratis|promoci[oó]n|beneficio|cyber|black friday|pago m[ií]nimo/i;
+const AVISO_RE = /^\s*(?:notificaci[oó]n de|aviso de|comprobante|pago rechazado)/i;
 function fixNotice(x){
   const s = x.subject||"";
   if (/\bgiro\b/i.test(s) && x.kind!=="ignorado"){
@@ -3007,6 +3069,8 @@ function fixNotice(x){
     }
   }
   // «Aviso de envío o recepción de dinero» sin destinatario: es plata que te mandaron, no un gasto
+  if (PROMO_RE.test(s) && !AVISO_RE.test(s)) x.kind = "publicidad";
+  if (/^cashback\b/i.test(x.merchant||"") || /pago a proveedores/i.test(s)) x.kind = "recibido";
   if (/recepci[oó]n de dinero/i.test(s) && ((x.kind||"gasto")==="gasto" && !x.merchant || x.motivo==="abono recibido")) x.kind = "recibido";
 }
 // v93: plata devuelta desde Copec Pay al banco. La carga a Copec Pay se cuenta entera como gasto (bencina), así que lo devuelto se resta,
@@ -3025,6 +3089,17 @@ async function addCopecBack(all, seen, gone){
     seen.add(x.id); n++;
   }
   return n;
+}
+// en qué mes está guardado cada aviso del correo
+function gidMonths(){
+  const m = new Map();
+  monthKeys().forEach(k=>loadMonthLocal(k).forEach(y=>{ const o = y.split ? y.split.orig : y; if (o.gid) m.set(o.gid, k); if (o.linkGid) m.set(o.linkGid, k); }));
+  return m;
+}
+function sameElse(y, x, desc, same){
+  if (y.split || y.gid || y.linkGid || isFixSrc(y) || y.amount!==x.amount || !same(y)) return false;
+  if (y.src==="cartola") return dayDiff(x.date, y.date)>=0 && dayDiff(x.date, y.date)<=4; // el banco cobra hasta unos días después de la compra
+  return !y.src && normKey(y.note||"")===normKey(desc) && Math.abs((y.ts||0) - Date.parse(x.date+"T12:00:00"))<=3*86400000; // anotado cuando llegó ese correo
 }
 async function syncGmail(manual, full){
   const oauth = gOn() && LS.get("gmailMode")==="oauth";
@@ -3076,13 +3151,14 @@ async function syncGmail(manual, full){
     // la categoría que hayas elegido para los giros con su nombre anterior sigue valiendo con el nuevo
     if (config.rules["CAJERO REDBANC"] && !config.rules["GIRO REDBANC"]){ config.rules["GIRO REDBANC"] = config.rules["CAJERO REDBANC"]; saveConfig(); }
     // traspasos entre cuentas propias, plata recibida y pagos de tarjeta: no son gasto (y se quitan si ya se habían agregado)
+    const where = gidMonths();
     let removed = 0, daps = 0;
-    for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo" || x.kind==="recibido")){
+    for (const x of all.filter(x=>x.kind==="traspaso" || x.kind==="pagotc" || x.kind==="rechazo" || x.kind==="recibido" || x.kind==="publicidad")){
       seen.add(x.id); if (x.kind==="traspaso") trasp.add(x.id);
       if (x.kind==="pagotc" && x.date && x.date > (LS.get("cardPaid")||"")) LS.set("cardPaid", x.date);
       if (x.kind==="pagotc" && cashMode() && x.amount>0 && /^\d{4}-\d{2}-\d{2}$/.test(x.date||"")){ addCardPayment(x.amount, x.date, "gmail", {gid:x.id}); continue; }
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(x.date||"")) continue;
-      const k = mkey(x.date), list = await loadMonth(k), n0 = list.length;
+      const k = where.get(x.id); if (!k) continue;
+      const list = await loadMonth(k), n0 = list.length;
       const keep = list.filter(y=>y.gid!==x.id && !(y.split && y.split.orig.gid===x.id)); removed += n0-keep.length;
       if (keep.length!==n0){ saveMonth(k, keep); if (k===viewMonth) items = keep; }
     }
@@ -3102,15 +3178,17 @@ async function syncGmail(manual, full){
     fresh.forEach(x=>{ (by[mkey(x.date)] = by[mkey(x.date)]||[]).push(x); });
     let added = 0;
     for (const k of Object.keys(by)){
-      const list = await loadMonth(k);
+      const list = await loadMonth(k), prevK = shiftKey(k,-1), nextK = shiftKey(k,1), near = {[prevK]: await loadMonth(prevK), [nextK]: await loadMonth(nextK)};
       by[k].forEach((x,i)=>{
         seen.add(x.id);
+        if (where.has(x.id) && where.get(x.id)!==k) return; // ya está, en otro mes (le cambiaste la fecha o el banco lo cobró después)
         const desc = (x.merchant || x.subject || "Compra con tarjeta").replace(/\s+/g," ").trim().slice(0,60);
         const usd = x.currency==="USD" && x.original ? ` (USD ${String(x.original).replace(".",",")})` : "";
         const mg = merged(list);
         if (mg.some(y=>y._g && y.gid===x.id)) return; // ya está, dividido en partes
         const old = list.find(y=>y.gid===x.id);
         if (old){ // corregir lo que se trajo antes con el formato viejo (la relectura automática de la v91 solo toca los giros)
+          if (old.ed) return;
           if (!full && !(x.giro && /por \$|bancoestado/i.test(old.note||""))) return;
           const auto = old.cat===keywordCat(old.note||"");
           old.note = desc.slice(0,60-usd.length)+usd; if (x.pay) old.pay = x.pay; old.amount = x.amount;
@@ -3123,6 +3201,11 @@ async function syncGmail(manual, full){
         if (mg.some(y=>y.date===x.date && y.amount===x.amount && same(y) && !(x.giro && y.gid))) return;
         // ya estaba desde la cartola o anotado a mano (la fecha puede diferir unos días): no se repite
         const twin = mg.find(y=>y.src!=="gmail" && !isFixSrc(y) && !y.linkGid && y.amount===x.amount && same(y) && Math.abs(dayDiff(y.date, x.date))<=3);
+        if (!twin){ // v95: el mismo cobro anotado en el mes de al lado, o uno que llegó por correo y que cambiaste de fecha (antes perdía su origen)
+          const nk = [prevK, nextK].find(q=>near[q].some(y=>sameElse(y, x, desc, same)));
+          const o = nk ? near[nk].find(y=>sameElse(y, x, desc, same)) : list.find(y=>!y.split && sameElse(y, x, desc, same));
+          if (o){ o.linkGid = x.id; if (nk){ saveMonth(nk, near[nk]); if (nk===viewMonth) items = near[nk]; } return; }
+        }
         if (twin){ if (twin._g) list.forEach(c=>{ if (c.split && c.split.g===twin._g) c.split.orig.linkGid = x.id; }); else twin.linkGid = x.id; return; }
         list.push({id:uid(), amount:x.amount, cat:keywordCat(desc), pay:x.pay||"debito", note:(desc.slice(0,60-usd.length)+usd), date:x.date, ts:Date.now()+i, src:"gmail", gid:x.id});
         added++;
@@ -3136,7 +3219,7 @@ async function syncGmail(manual, full){
     LS.set("gmailSeen", [...seen].slice(-3000)); LS.set("gmailTrasp", [...trasp].slice(-500));
     LS.set("gmailSince", Date.now()); LS.set("gmailLast", Date.now()); localStorage.removeItem("gastos:gmailFail"); autoCardPaid(); if (added || back) afterNewData(); setTimeout(()=>driveBackup(false), 1500); LS.set("gmailV", 6);
     render(); renderWealth();
-    const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos, plata recibida o pagos rechazados)` : "", back ? `resté ${back} ${back===1?"devolución":"devoluciones"} de Copec Pay` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
+    const msg = [added ? `${added} ${added===1?"gasto nuevo":"gastos nuevos"}` : "", removed ? `quité ${removed} ${removed===1?"movimiento que no era gasto":"movimientos que no eran gasto"} (traspasos, plata recibida, publicidad o pagos rechazados)` : "", back ? `resté ${back} ${back===1?"devolución":"devoluciones"} de Copec Pay` : "", daps ? `${daps} ${daps===1?"depósito a plazo":"depósitos a plazo"} en Patrimonio` : ""].filter(Boolean).join(", ");
     if (msg){ setSync(`Desde tu correo: ${msg}.`); setTimeout(()=>setSync(""),9000); }
     const nG = all.filter(x=>!x.kind || x.kind==="gasto").length, desde = new Date(since).toLocaleDateString("es-CL",{day:"numeric",month:"short",year:"numeric"});
     const nT = all.filter(x=>x.kind==="traspaso").length;
