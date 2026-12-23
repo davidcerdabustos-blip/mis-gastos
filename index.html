@@ -513,6 +513,21 @@ html.priv .sav :is(.big2,.cap,.vl,.incr input:not(:focus)){filter:blur(7px);tran
 .ant .antr .tx small{color:var(--muted);font-size:.76rem}
 .ant .antr .v{font-weight:700;font-size:.9rem}
 html.priv :is(.wk .big2,.wk .gs,.flow .cap,.flow .bdl,.flow .pjl,.calw .cap,.ant .big2,.ant .gs,.ant .v){filter:blur(7px);transition:filter .2s}
+/* Plata en la cuenta (v97) */
+.cash .two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
+.cash .two>div{display:grid;gap:4px;min-width:0}
+.cash .two small{color:var(--muted);font-size:.78rem;line-height:1.25}
+.cash .two .big2{font-size:1.4rem}
+.cash .cashb{display:flex;gap:8px;flex-wrap:wrap}
+.cash .rows{display:grid;gap:7px;font-size:.86rem;border-top:1px solid var(--line);padding-top:10px}
+.cash .rows div{display:flex;justify-content:space-between;gap:12px}
+.cash .rows div>:last-child{flex:none}
+.cash .rows .tt{border-top:1px solid var(--line);padding-top:7px;font-weight:700}
+.cash form{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:10px}
+.cash form .ln{display:flex;gap:8px}
+.cash form .money{flex:1;width:auto}
+.cash form label.ck{display:flex;gap:8px;align-items:center;font-size:.86rem}
+html.priv .cash :is(.big2,.gs,.rows b,.money input:not(:focus)){filter:blur(7px);transition:filter .2s}
 /* Mes ordenado (v87): cuadro «Por revisar», categorías y pagos fijos compactos */
 .rvw{margin-top:12px;background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .rvw .hd{display:flex;justify-content:space-between;padding:10px 14px 6px;font-size:.78rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
@@ -572,6 +587,7 @@ html.priv :is(.fxline b,.fxline small){filter:blur(7px)}
         <div><small>Ingreso</small><b id="tIncome">—</b></div>
       </div>
     </section>
+    <section class="goal cash" id="cashBox" hidden aria-label="Plata en tu cuenta"></section>
     <section class="rvw" id="revBox" hidden aria-label="Por revisar">
       <div class="hd"><span>Por revisar</span><span id="revN"></span></div>
       <div id="revList"></div>
@@ -1491,7 +1507,7 @@ function render(){
       el("small",{},p.name), el("b",{},fmt(tot)), el("span",{}, !its.length ? "sin uso" : (allPay?Math.round(tot/allPay*100):0)+"% de lo comprado" + (off ? " · se paga el próximo mes" : ""))));
   });
 
-  try{ renderAlerts(); }catch(e){} try{ renderBkNote(); }catch(e){} try{ renderWeek(); }catch(e){} try{ renderFlow(); }catch(e){} try{ renderAnts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderSavings(); }catch(e){} try{ renderCompare(); }catch(e){} try{ renderRevBox(); }catch(e){}
+  try{ renderCash(); }catch(e){} try{ renderAlerts(); }catch(e){} try{ renderBkNote(); }catch(e){} try{ renderWeek(); }catch(e){} try{ renderFlow(); }catch(e){} try{ renderAnts(); }catch(e){} try{ renderReview(); }catch(e){} try{ renderGoal(); }catch(e){} try{ renderSavings(); }catch(e){} try{ renderCompare(); }catch(e){} try{ renderRevBox(); }catch(e){}
 
   // movimientos
   renderChips(); try{ renderSearchAll(); }catch(e){}
@@ -2083,7 +2099,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 96;
+const APP_VER = 97;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -2773,7 +2789,7 @@ $("apiSave").onclick = ()=>{
   if (!provider(v)){ $("apiState").textContent = "Esa clave parece incompleta. Cópiala de nuevo completa desde AI Studio."; return; }
   LS.set("apikey", v); renderSettings();
 };
-const BK_EXTRA = ["cardStmt","calc","fixedDeleted","dapHidden","gmailDeleted","cardPaid","recurIgnored","dupOk","reviewSeen","tipSkip"];
+const BK_EXTRA = ["cardStmt","calc","saldo","fixedDeleted","dapHidden","gmailDeleted","cardPaid","recurIgnored","dupOk","reviewSeen","tipSkip"];
 function backupData(){
   const data = {app:"mis-gastos", version:3, exported:new Date().toISOString(), config, wealth, months:{}, extra:{}};
   try{ for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k)) data.months[k.slice(9)] = JSON.parse(localStorage.getItem(k)); } }catch(e){}
@@ -3933,6 +3949,94 @@ function renderWeek(){
     kids.push(el("div",{class:"big2 num",style:left<0?"color:var(--bad)":""}, left>=0 ? `${fmt(left)} ` : `${fmt(-left)} `, el("span",{style:"font-size:.9rem;font-weight:600;color:var(--muted)"}, left>=0 ? (dLeft>1 ? `te quedan en ${dLeft} días` : "te quedan hoy") : "sobre lo de la semana")),
       el("div",{class:"bar"}, el("i",{style:`width:${Math.min(100,r*100)}%;background:${r>1?"var(--bad)":r>=.8?"var(--warn)":"var(--accent)"}`})),
       el("div",{class:"gs num"}, `Para esta semana tienes ${fmt(wb)} en compras del día a día y llevas ${fmt(varWeek)}.` + (left<0 ? " La próxima semana tendrás un poco menos." : left>0 && dLeft<=2 ? " Lo que no gastes queda para las semanas que vienen." : "")));
+  }
+  box.replaceChildren(...kids);
+}
+// --- v97: plata en la cuenta, sin mirar el presupuesto ---
+// LS "saldo" = {v, d, ts, got, diff}: saldo del banco que anotaste, el día, la hora, si ya incluía el sueldo y cuánto difería de lo esperado.
+// Saldo esperado = ese saldo − lo que salió de la cuenta después. Lo que queda = saldo esperado − pagos que faltan hasta el próximo sueldo.
+var cashOpen = false, cashEdit = false;
+// el sueldo llega el último día hábil del mes (lunes a viernes)
+function payday(k){ const [y,m] = k.split("-").map(Number), d = new Date(y,m,0,12); while (d.getDay()%6===0) d.setDate(d.getDate()-1); return isoOf(k, d.getDate()); }
+// día de sueldo cerca de esa fecha (3 días antes o después): ahí hay que preguntar si el saldo ya lo incluye
+const nearPay = iso => [payday(mkey(iso)), payday(shiftKey(mkey(iso),-1))].find(p=>Math.abs(dayDiff(iso,p))<=3) || null;
+function nextPay(s){ const near = nearPay(s.d); return near ? (s.got ? payday(shiftKey(mkey(near),1)) : near) : payday(mkey(s.d)); }
+const fromAccount = x => (x.pay||"debito")==="debito"; // ni la tarjeta de crédito ni el efectivo bajan el saldo
+function cashInfo(){
+  const s = LS.get("saldo"); if (!s || !s.d) return null;
+  const today = todayISO(), cur = mkey(today), until = nextPay(s), late = today>until || (today===until && !s.got);
+  // cuenta solo lo anotado después de escribir el saldo y con fecha de ese día en adelante: lo anterior ya estaba descontado por el banco
+  const later = [], ahead = [];
+  for (let k=mkey(s.d), i=0; i<24 && k<=(mkey(until)>cur ? mkey(until) : cur); i++, k=shiftKey(k,1))
+    monthItems(k).forEach(x=>{ if (!fromAccount(x) || x.date<s.d || (x.ts||0)<=s.ts) return; if (x.date<=today) later.push(x); else if (x.date<=until) ahead.push(x); });
+  const expected = s.v - later.reduce((t,x)=>t+x.amount,0);
+  const pend = ahead.map(x=>({name:x.note||catById(x.cat).name, amount:x.amount, date:x.date}));
+  const aheadIds = new Set(ahead.map(x=>x.id));
+  for (let k=cur, i=0; i<3 && k<=mkey(until); i++, k=shiftKey(k,1)){
+    const rows = fixedForMonth(k);
+    rows.forEach(r=>{ const date = isoOf(k,r.day); if (r.state==="due" && (r.pay||"debito")==="debito" && date<=until && !(r.item && aheadIds.has(r.item.id))) pend.push({name:r.name, amount:r.amount, date}); });
+    // un pago fijo cuyo día ya pasó y que no quedó anotado (p. ej. lo borraste): sigue faltando hasta que anotes el saldo de nuevo
+    (config.fixed||[]).forEach(f=>{
+      if (f.auto || (f.from||cur)>k || (f.pay||"debito")!=="debito" || rows.some(r=>r.f===f)) return;
+      const date = isoOf(k, Math.min(f.day||1, monthInfo(k).daysIn)); if (date>=s.d && date<today) pend.push({name:f.name, amount:f.amount, date});
+    });
+  }
+  // tarjeta: lo que se paga antes del sueldo se descuenta; lo que viene después solo se avisa
+  const plan = cardPlan(), tc = config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name));
+  const dueDay = plan.st && plan.st.due ? +plan.st.due.slice(8) : 10; let cardNext = null;
+  plan.rows.forEach(r=>{
+    const date = r.fact && r.due ? r.due : isoOf(r.m, Math.min(dueDay, monthInfo(r.m).daysIn));
+    if (!r.fact && (r.m<cur || (tc && monthItems(r.m).some(x=>x.cat===tc.id)))) return;
+    if (date<=until) pend.push({name:"Tarjeta de crédito", amount:r.total, date}); else if (!cardNext) cardNext = {m:r.m, amount:r.total};
+  });
+  pend.sort((a,b)=>a.date<b.date?-1:1);
+  const due = pend.reduce((t,p)=>t+p.amount,0);
+  const dap = wealth.inv.some(d=>d.type==="dap" && (d.start>s.d || (!d.renovable && d.end>s.d && d.end<=today)));
+  return {s, later, expected, pend, due, free:expected-due, until, late, days:Math.max(1, dayDiff(today, until)), cardNext, dap};
+}
+function saveCash(v, got){
+  const was = cashInfo(), today = todayISO(), s = {v, d:today, ts:Date.now(), got:!!got};
+  // si no entró el sueldo entremedio, la diferencia con lo esperado muestra gastos sin anotar o plata que entró
+  if (was && !was.dap && (!nearPay(today) ? was.until>=today : !!was.s.got===s.got || !s.got)) s.diff = v - was.expected;
+  LS.set("saldo", s); LS.set("calc", Object.assign(LS.get("calc")||{}, {saldo:v}));
+  cashEdit = false; render();
+}
+function renderCash(){
+  const box = $("cashBox"); box.hidden = !monthInfo(viewMonth).isCur; if (box.hidden) return;
+  if (box.contains(document.activeElement) && document.activeElement.id==="cashIn") return; // no redibujar mientras escribes
+  const c = cashInfo(), short = iso => `${+iso.slice(8)} ${MONTHS[+iso.slice(5,7)-1].slice(0,3)}`;
+  const kids = [];
+  if (c){
+    kids.push(el("div",{class:"two num"},
+      el("div",{}, el("small",{}, c.free>=0 ? "Te queda, sin contar el presupuesto" : "Te falta para los pagos que vienen"), el("div",{class:"big2",style:c.free<0?"color:var(--bad)":""}, fmt(Math.abs(c.free)))),
+      el("div",{}, el("small",{}, "Deberías tener en la cuenta"), el("div",{class:"big2"}, fmt(c.expected)))));
+    kids.push(el("div",{class:"gs num"}, c.late ? "¿Ya llegó el sueldo? Actualiza tu saldo para seguir la cuenta."
+      : (c.due ? `Ya descontados ${fmt(c.due)} en pagos que faltan` : "No faltan pagos") + ` hasta el sueldo (${short(c.until)})` + (c.free>0 ? ` · ${fmt(c.free/c.days)} por día` : "") + "."));
+    if (c.dap) kids.push(el("div",{class:"gs"}, "Cambió un depósito a plazo desde que anotaste tu saldo. Si esa plata pasó por tu cuenta, actualízalo."));
+  } else kids.push(el("div",{class:"gh"}, el("b",{}, "Plata en tu cuenta")), el("div",{class:"gs"}, "Anota el saldo que ves hoy en la app del banco. Te mostraré cuánto te queda de verdad hasta el sueldo y cuánto deberías tener en la cuenta."));
+  if (c && !cashEdit) kids.push(el("div",{class:"cashb"},
+    el("button",{class:"linkbtn",type:"button","aria-expanded":String(cashOpen),onclick:()=>{ cashOpen = !cashOpen; renderCash(); }}, cashOpen ? "Ocultar detalle" : "Ver detalle"),
+    el("button",{class:"linkbtn",type:"button",onclick:()=>{ cashEdit = true; renderCash(); $("cashIn").focus(); }}, "Actualizar saldo")));
+  if (!c || cashEdit){
+    const inp = el("input",{id:"cashIn",inputmode:"numeric",autocomplete:"off",placeholder:"0","aria-label":"Saldo de hoy en tu cuenta"});
+    const near = nearPay(todayISO()), ck = near ? el("input",{type:"checkbox"}) : null; let touched = false;
+    if (ck) ck.addEventListener("change",()=>{ touched = true; });
+    inp.addEventListener("input",()=>{ const v = digits(inp.value); inp.value = dotted(v); if (ck && !touched) ck.checked = !!config.income && v>=config.income/2; });
+    kids.push(el("form",{onsubmit:e=>{ e.preventDefault(); if (!inp.value.trim()){ inp.focus(); return; } const v = parseInt(inp.value.replace(/\D/g,""),10)||0; inp.blur(); saveCash(v, ck && ck.checked); }},
+      el("div",{class:"ln"}, el("div",{class:"money"}, el("span",{},"$"), inp), el("button",{class:"btn",type:"submit"}, "Guardar"), c ? el("button",{class:"btn ghost",type:"button",onclick:()=>{ cashEdit = false; renderCash(); }}, "Cancelar") : null),
+      ck ? el("label",{class:"ck"}, ck, "Ese saldo ya incluye el sueldo") : null));
+  }
+  if (c && cashOpen && !cashEdit){
+    const row = (a, b, cls) => el("div",{class:cls||""}, el("span",{}, a), el("b",{}, b)), n = c.later.length, out = c.s.v - c.expected;
+    kids.push(el("div",{class:"rows num"},
+      row(`Saldo que anotaste el ${short(c.s.d)}`, fmt(c.s.v)),
+      row(n ? `${out>=0 ? "−" : "+"} ${n} ${n===1?"movimiento":"movimientos"} desde entonces` : "Sin gastos nuevos desde entonces", fmt(Math.abs(out))),
+      row("Deberías tener en la cuenta", fmt(c.expected), "tt"),
+      ...c.pend.map(p=>row(`− ${p.name} (${short(p.date)})`, fmt(p.amount))),
+      row(c.free>=0 ? "Te queda hasta el sueldo" : "Te falta", fmt(Math.abs(c.free)), "tt")));
+    if (c.s.diff) kids.push(el("div",{class:"gs num"}, c.s.diff<0 ? `Al anotar tu saldo había ${fmt(-c.s.diff)} menos de lo esperado: puede haber gastos sin anotar o un pago fijo ya cobrado.` : `Al anotar tu saldo había ${fmt(c.s.diff)} más de lo esperado: puede haber entrado plata.`));
+    if (c.cardNext) kids.push(el("div",{class:"gs num"}, `La tarjeta de ${monthName(c.cardNext.m).toLowerCase()} (${fmt(c.cardNext.amount)}) se paga después del sueldo y no está descontada.`));
+    kids.push(el("div",{class:"gs"}, "Si te transfieren plata o mueves plata entre tus cuentas, actualiza tu saldo: eso no se anota solo."));
   }
   box.replaceChildren(...kids);
 }
