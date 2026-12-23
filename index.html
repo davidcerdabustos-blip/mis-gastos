@@ -2099,7 +2099,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 97;
+const APP_VER = 98;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -4238,6 +4238,23 @@ render();
 runShortcut();
 try{ navigator.storage && navigator.storage.persist && navigator.storage.persist(); }catch(e){}
 if ("serviceWorker" in navigator) window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+// v98: el celular deja la app abierta en segundo plano y al volver seguía la versión anterior. Al volver se busca una nueva y,
+// si la hay, la app se recarga sola (salvo que estés escribiendo o con una ventana abierta: ahí espera a la próxima vez que vuelvas).
+if ("serviceWorker" in navigator){
+  let newer = false, lastCheck = Date.now();
+  const busy = ()=> impBusy || gmBusy || [...document.querySelectorAll(".scrim")].some(s=>!s.hidden) || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||"");
+  const reload = ()=>{ if (newer && !busy()){ newer = false; location.reload(); } };
+  navigator.serviceWorker.addEventListener("controllerchange", async ()=>{
+    try{ const ks = await caches.keys(); newer = ks.some(k=>+(k.match(/^mis-gastos-v(\d+)$/)||[])[1] > APP_VER); }catch(e){} // la versión nueva ya guardó su caché
+    reload();
+  });
+  document.addEventListener("visibilitychange", ()=>{
+    if (document.visibilityState!=="visible") return;
+    if (newer) return reload();
+    if (Date.now()-lastCheck < 60*1000) return; lastCheck = Date.now();
+    navigator.serviceWorker.getRegistration().then(g=>g && g.update()).catch(()=>{});
+  });
+}
 })();
 </script>
 </body>
