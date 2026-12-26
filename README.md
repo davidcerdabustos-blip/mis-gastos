@@ -17,6 +17,7 @@ App web instalable (PWA) para controlar los gastos del mes y armar un presupuest
 - Los meses anteriores a diciembre de 2026, cuando todavía no se manejaba presupuesto, usan como presupuesto lo que se gastó en cada categoría.
 - Plata en tu cuenta (pestaña Mes): anotas el saldo del banco y la app muestra cuánto deberías tener según lo gastado después, y cuánto te queda hasta el próximo sueldo (último día hábil del mes) con los pagos pendientes descontados, sin mirar el presupuesto.
 - Cinco pestañas, una pregunta cada una: Mes (cuánto puedo gastar), Análisis (en qué se me va), Ahorro (cuánto ahorro y de dónde viene mi plata), Presupuesto y Patrimonio. Ajustes está en el engranaje de arriba. Lo secundario queda plegado en una línea con su cifra, y la app recuerda qué dejaste abierto.
+- Pagos fijos vencidos (pestaña Mes): si un pago fijo ya venció y no está anotado, sigue en la lista como «Venció el…» con «Ya se pagó» (lo anota con el día en que se cobró) y «Este mes no».
 - Funciona sin conexión una vez instalada.
 
 ## Instalar en el celular

@@ -134,6 +134,10 @@ button.row{border:0;background:transparent;padding:0;width:100%;text-align:left;
 .catd .foot b{color:var(--fg)}
 .item.due{background:repeating-linear-gradient(135deg,transparent 0 7px,var(--sunk) 7px 8px)}
 .item.due .v{color:var(--muted)}
+.item.due.late{flex-wrap:wrap}
+.item.due.late .tx small{color:var(--warn)}
+.item.due.late .acts{flex-basis:100%;display:flex;justify-content:flex-end;gap:8px}
+.item.due.late .acts .mini{min-height:36px;margin:0}
 
 /* Pagos fijos: regla del mes */
 .fxbox{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
@@ -1765,7 +1769,14 @@ function itemRow(x, withDate){
     el("span",{class:"v num"}, fmt(x.amount), counts(x) ? null : el("small",{class:"tcp",title:"Compra con tarjeta de crédito: se paga el próximo mes"}, "Tarjeta")));
 }
 // Pagos fijos y cuotas del mes, con su estado: paid (ya está en gastos) | due (por pagar)
+// v108: el mismo cobro con otro monto (un seguro en UF cambia cada mes): comparte una palabra del nombre, hasta 15% de diferencia y 5 días
+const fixWords = t => normKey(String(t||"")).split(/[^A-Z0-9Ñ]+/i).filter(w=>w.length>=3 && !/^(pago|pac|seguros?|cuenta|cuota|plan|web|los|las|del)$/i.test(w));
+function likeFixed(x, f, date){
+  if (isFixSrc(x) || !(x.amount>0) || Math.abs(x.amount-f.amount)>f.amount*.15 || Math.abs(dayDiff(x.date, date))>5) return false;
+  const w = fixWords(f.name); return fixWords(x.note).some(z=>w.includes(z));
+}
 function fixedForMonth(key){
+  const skip = new Set(LS.get("fixedSkip")||[]);
   const cur = mkey(todayISO()), today = todayISO(), list = key===viewMonth ? items : loadMonthLocal(key), out = [];
   const [y,m] = key.split("-").map(Number), last = new Date(y,m,0).getDate();
   (config.fixed||[]).forEach(f=>{
@@ -1773,7 +1784,13 @@ function fixedForMonth(key){
     const day = Math.min(f.day||1,last), date = `${key}-${pad(day)}`, tag = f.id+"@"+key;
     const it = list.find(x=>x.fixId===tag) || (f.auto ? list.find(x=>!isFixSrc(x) && normKey(String(x.note||"").replace(/\(USD[^)]*\)/,""))===f.key) : null) || list.find(x=>x.amount===f.amount && Math.abs(dayDiff(x.date, date))<=3);
     if (it) out.push({kind:"fijo", f, name:f.name, amount:it.amount, cat:it.cat, pay:it.pay, day:Number(it.date.slice(8)), state:"paid", item:it});
-    else if (key>=cur && (date>=today || f.auto)) out.push({kind:"fijo", f, name:f.name, amount:f.amount, cat:f.cat, pay:f.pay||"debito", day, state:"due", tag});
+    else if (key>=cur && !skip.has(tag)){
+      // v108: el que ya venció y no está anotado se sigue mostrando, para poder marcarlo; antes desaparecía
+      const late = date<today, near = late && !f.auto ? list.find(x=>likeFixed(x, f, date)) : null;
+      if (near) out.push({kind:"fijo", f, name:f.name, amount:near.amount, cat:near.cat, pay:near.pay, day:Number(near.date.slice(8)), state:"paid", item:near});
+      else if (!(late && [-1,1].some(n=>loadMonthLocal(shiftKey(key,n)).some(x=>x.fixId===tag)))) // lo cambiaste al mes de al lado: ya está pagado
+        out.push({kind:"fijo", f, name:f.name, amount:f.amount, cat:f.cat, pay:f.pay||"debito", day, state:"due", tag, late});
+    }
   });
   wealth.debts.forEach(d=>{
     const tag = d.id+"@"+key, it = list.find(x=>x.debtId===tag), nm = "Cuota "+(d.name||DEBT_TYPES[d.type]||"deuda");
@@ -1792,9 +1809,15 @@ function payFixedNow(r){
   if (r.kind==="anual"){ show("pat"); return; }
   const list = loadMonthLocal(viewMonth);
   if (list.some(x=>x.fixId===r.tag)) return;
-  const date = viewMonth===mkey(todayISO()) ? todayISO() : `${viewMonth}-${pad(r.day)}`;
+  const date = viewMonth===mkey(todayISO()) && !r.late ? todayISO() : `${viewMonth}-${pad(r.day)}`; // vencido: con el día en que se cobró
+  LS.set("fixedDeleted", (LS.get("fixedDeleted")||[]).filter(t=>t!==r.tag));
   list.push({id:uid(), amount:r.amount, cat:r.cat, pay:r.pay, note:r.name, date, ts:Date.now(), src:"fijo", fixId:r.tag});
   saveMonth(viewMonth, list); items = list; render();
+}
+// «Este mes no»: no se cobra este mes; deja de aparecer como pendiente y no se anota solo
+function skipFixed(r){
+  ["fixedSkip","fixedDeleted"].forEach(k=>LS.set(k, [...(LS.get(k)||[]).filter(t=>t!==r.tag), r.tag].slice(-500)));
+  render(); setSync(`${r.name}: no se cuenta este mes.`); setTimeout(()=>setSync(""),7000);
 }
 function fixRow(r, compact){
   const c = catById(r.cat);
@@ -1808,11 +1831,14 @@ function fixRow(r, compact){
       el("span",{}, el("span",{class:"v num"}, fmt(r.amount)), compact ? null : el("span",{class:"st ok"},"Pagado")));
   }
   const left = viewMonth===mkey(todayISO()) ? r.day - new Date().getDate() : null;
-  const when = left===null ? `el ${r.day}` : left<=0 ? "hoy" : left===1 ? "mañana" : `en ${left} días`;
+  const when = left===null ? `el ${r.day}` : left===0 ? "hoy" : left===1 ? "mañana" : `en ${left} días`;
   const btn = (r.kind==="anual" || viewMonth!==mkey(todayISO())) ? null : el("button",{class:"mini",type:"button",onclick:e=>{ e.stopPropagation(); payFixedNow(r); }},"Ya se pagó");
-  return el("div",{class:"item due"}, ic,
-    el("span",{class:"tx"}, el("b",{}, r.name), el("small",{}, `Por pagar ${when}` + (meta ? " · "+meta : ""))),
-    el("span",{style:"text-align:right"}, el("span",{class:"v num"}, fmt(r.amount)), btn ? el("span",{style:"display:block"}, btn) : null));
+  const late = left!==null && left<0;
+  const no = late && r.tag ? el("button",{class:"mini",type:"button",onclick:e=>{ e.stopPropagation(); skipFixed(r); }},"Este mes no") : null;
+  return el("div",{class:"item due"+(late ? " late" : "")}, ic,
+    el("span",{class:"tx"}, el("b",{}, r.name), el("small",{}, (late ? `Venció el ${r.day}` : `Por pagar ${when}`) + (meta ? " · "+meta : ""))),
+    el("span",{style:"text-align:right"}, el("span",{class:"v num"}, fmt(r.amount)), btn && !no ? el("span",{style:"display:block"}, btn) : null),
+    no ? el("span",{class:"acts"}, no, btn) : null);
 }
 function renderFixMes(rows, daysIn, dayNow, isCur){
   const box = $("fixMes"); box.replaceChildren();
@@ -1824,7 +1850,7 @@ function renderFixMes(rows, daysIn, dayNow, isCur){
     const nx = rows.filter(r=>r.state==="due").sort((a,b)=>a.day-b.day);
     line.replaceChildren(
       el("span",{class:"tx"}, el("b",{}, due ? `Falta pagar ${fmt(due)}` : "Todo pagado ✓"),
-        el("small",{}, nx.length ? nx.slice(0,2).map(r=>`${r.name} · día ${r.day}`).join(" · ") + (nx.length>2 ? ` y ${nx.length-2} más` : "") : `${rows.length} ${rows.length===1?"pago":"pagos"} este mes`)),
+        el("small",{}, nx.length ? nx.slice(0,2).map(r=>isCur && r.day<dayNow ? `${r.name} · venció el ${r.day}` : `${r.name} · día ${r.day}`).join(" · ") + (nx.length>2 ? ` y ${nx.length-2} más` : "") : `${rows.length} ${rows.length===1?"pago":"pagos"} este mes`)),
       el("span",{style:"display:flex;align-items:center;gap:8px"}, el("small",{}, `Pagado ${fmt(paid)}`), el("span",{class:"go","aria-hidden":"true"},"›")));
   }
   if (!rows.length){
@@ -2434,7 +2460,7 @@ function parseCLP(s){
   const v = Math.round(parseFloat(t)||0); return neg ? -v : v;
 }
 // «01/Dic.» o «30-nov» (como en la cartola de BancoEstado) pasan a «01/12» y «30-11»
-const APP_VER = 107;
+const APP_VER = 108;
 const MES_N = {ene:1,feb:2,mar:3,abr:4,may:5,jun:6,jul:7,ago:8,sep:9,set:9,oct:10,nov:11,dic:12};
 function normMonths(t){ return String(t).replace(/\b(\d{1,2})\s*([\/\-.])\s*(ene|feb|mar|abr|may|jun|jul|ago|sept?|set|oct|nov|dic)[a-z]*\.?/gi, (m,d,sep,mo)=>`${d}${sep}${MES_N[mo.slice(0,3).toLowerCase()]}`); }
 const DATE_RE = /\b(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?\b/;
@@ -3173,7 +3199,7 @@ $("apiSave").onclick = ()=>{
   if (!provider(v)){ $("apiState").textContent = "Esa clave parece incompleta. Cópiala de nuevo completa desde AI Studio."; return; }
   LS.set("apikey", v); renderSettings();
 };
-const BK_EXTRA = ["cardStmt","calc","saldo","fixedDeleted","dapHidden","gmailDeleted","cardPaid","recurIgnored","dupOk","reviewSeen","tipSkip"];
+const BK_EXTRA = ["cardStmt","calc","saldo","fixedDeleted","dapHidden","gmailDeleted","cardPaid","recurIgnored","dupOk","fixedSkip","reviewSeen","tipSkip"];
 function backupData(){
   const data = {app:"mis-gastos", version:3, exported:new Date().toISOString(), config, wealth, months:{}, extra:{}};
   try{ for (let i=0;i<localStorage.length;i++){ const k = localStorage.key(i); if (/^gastos:m-\d{4}-\d{2}$/.test(k)) data.months[k.slice(9)] = JSON.parse(localStorage.getItem(k)); } }catch(e){}
@@ -4469,13 +4495,9 @@ function cashInfo(){
   const pend = ahead.map(x=>({name:x.note||catById(x.cat).name, amount:x.amount, date:x.date}));
   const aheadIds = new Set(ahead.map(x=>x.id));
   for (let k=cur, i=0; i<3 && k<=mkey(until); i++, k=shiftKey(k,1)){
+    // un vencido sin anotar (late) falta solo si venció después de anotar el saldo: antes, el banco ya lo descontó
     const rows = fixedForMonth(k);
-    rows.forEach(r=>{ const date = isoOf(k,r.day); if (r.state==="due" && (r.pay||"debito")==="debito" && date<=until && !(r.item && aheadIds.has(r.item.id))) pend.push({name:r.name, amount:r.amount, date}); });
-    // un pago fijo cuyo día ya pasó y que no quedó anotado (p. ej. lo borraste): sigue faltando hasta que anotes el saldo de nuevo
-    (config.fixed||[]).forEach(f=>{
-      if (f.auto || (f.from||cur)>k || (f.pay||"debito")!=="debito" || rows.some(r=>r.f===f)) return;
-      const date = isoOf(k, Math.min(f.day||1, monthInfo(k).daysIn)); if (date>=s.d && date<today) pend.push({name:f.name, amount:f.amount, date});
-    });
+    rows.forEach(r=>{ const date = isoOf(k,r.day); if (r.state==="due" && (r.pay||"debito")==="debito" && date<=until && !(r.late && date<s.d) && !(r.item && aheadIds.has(r.item.id))) pend.push({name:r.name, amount:r.amount, date}); });
   }
   // tarjeta: lo que se paga antes del sueldo se descuenta; lo que viene después solo se avisa
   const plan = cardPlan(), tc = config.cats.find(z=>z.id==="tarjeta") || config.cats.find(z=>/tarjeta/i.test(z.name));
